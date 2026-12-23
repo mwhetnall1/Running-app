@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lane One</title>
+<meta name="claude:search" content="Lane One is a training log and plan builder for running, rowing and other cardio. A person logs activities, sets a race goal such as a 10K, marathon or 2k row, and gets a week-by-week plan with target paces that update from their results. Brick-red running-track look with a season chart, fitness trend, race predictions and heart-rate zones. Also known as a running coach app, workout tracker or training diary.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#a83420">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#today">Lane One</a>
+  <nav aria-label="Main"><a href="#today">Today</a><a href="#plan">Plan</a><a href="#log">Log</a><a href="#progress">Progress</a></nav>
+  <button id="profile-btn" class="quiet">Profile</button>
+</div></header>
+<main id="view"></main>
+<footer><div class="wrap"><span id="status" role="status"></span><span>Training guidance, not medical advice. Stop and get help for chest pain, faintness or a pain that changes your stride.</span></div></footer>
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="tip" aria-hidden="true"></div>
+<input id="file" type="file" accept=".tcx,.gpx,.csv,.json" multiple hidden>
+<script src="js/engine.js"></script>
+<script src="js/importers.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

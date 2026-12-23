@@ -1,0 +1,91 @@
+/* Storage. Every record is one document: 'profile', 'plan' or 'a-<id>' for an activity.
+   - Opened as an ordinary website or file: kept in this browser (localStorage).
+   - Opened as a Claude artifact: also synced to the viewer's own private database.
+     Edits queue in `pending` until the database confirms them, so nothing is lost offline. */
+(function () {
+'use strict';
+const KEY = 'lane-one-v1', hosted = !!(window.claude && window.claude.use);
+let docs = {}, pending = {}, col = null, live = false, busy = false, sample = null, notify = () => {};
+let status = hosted ? 'Connecting' : 'Saved in this browser';
+
+function read() {
+  try { const x = JSON.parse(localStorage.getItem(KEY)); if (x) { docs = x.docs || {}; pending = x.pending || {}; } } catch (e) { /* storage blocked: memory only */ }
+}
+function write() {
+  try { localStorage.setItem(KEY, JSON.stringify({ docs, pending })); }
+  catch (e) { if (!hosted) setStatus('Not saved: this browser is blocking storage'); }
+}
+function setStatus(s) { if (s !== status) { status = s; notify(); } }
+
+function set(id, data) { setMany({ [id]: data }); }
+function setMany(changes) {
+  const target = sample || docs;
+  for (const id in changes) {
+    if (changes[id] === null) delete target[id]; else target[id] = changes[id];
+    if (!sample && hosted) pending[id] = changes[id];
+  }
+  if (!sample) { write(); flush(); }
+  notify();
+}
+async function flush() {
+  if (!col || !live || busy) return;
+  busy = true;
+  let ids;
+  while ((ids = Object.keys(pending)).length) {
+    const id = ids[0], data = pending[id];
+    setStatus('Syncing');
+    try {
+      if (data === null) await col.doc(id).delete(); else await col.doc(id).set(data);
+      if (pending[id] === data) delete pending[id];
+      write();
+    } catch (e) {
+      const code = e && e.code;
+      if (code === 'quota_exceeded') setStatus('Storage is full: latest changes are only in this browser');
+      else if (code === 'unavailable' || code === 'resource_exhausted') { setStatus('Waiting to sync'); setTimeout(flush, 6000); }
+      else setStatus('Saved in this browser only');
+      busy = false; return;
+    }
+  }
+  busy = false; setStatus('Synced');
+}
+async function connect() {
+  if (!hosted) return;
+  try {
+    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+    const id = db && user && await user.id();
+    if (!id) return setStatus('Saved in this browser only');
+    col = db.collection('data/users/' + id);
+    const slow = setTimeout(() => { if (!live) setStatus('Offline: showing the copy in this browser'); }, 10000);
+    col.onSnapshot(snap => {
+      if (snap.metadata.fromCache) return;                               // unconfirmed; our own copy is already on screen
+      clearTimeout(slow);
+      const next = {};
+      snap.docs.forEach(d => { next[d.id] = d.data(); });
+      for (const k in pending) { if (pending[k] === null) delete next[k]; else next[k] = pending[k]; }
+      docs = next; live = true; write();
+      if (Object.keys(pending).length) flush(); else setStatus('Synced');
+      notify();
+    }, () => { clearTimeout(slow); live = false; setStatus('Saved in this browser only'); });
+  } catch (e) { setStatus('Saved in this browser only'); }
+}
+
+window.Store = {
+  init(fn) {
+    notify = fn; read(); connect();
+    window.addEventListener('storage', e => { if (e.key === KEY && !hosted) { read(); notify(); } });
+  },
+  set, setMany,
+  get profile() { return (sample || docs).profile || {}; },
+  get plan() { return (sample || docs).plan || null; },
+  get acts() {
+    const d = sample || docs;
+    return Object.keys(d).filter(k => k.startsWith('a-')).map(k => d[k]).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0));
+  },
+  get status() { return sample ? 'Sample data: nothing is saved' : status; },
+  get isSample() { return !!sample; },
+  hosted,
+  loadSample(d) { sample = d; notify(); },
+  endSample() { sample = null; notify(); },
+  all() { return { ...(sample || docs) }; }
+};
+})();
