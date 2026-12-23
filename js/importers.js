@@ -1,11 +1,14 @@
-/* Turn exported files into activities. TCX and GPX (Garmin, Polar, Coros, Suunto...) and Strava's activities.csv. */
+/* Turn exported files into activities. Every route is free:
+   Apple Health (Apple Watch and Fitness), Strava's data export, and TCX or GPX from other watches. */
 (function (root) {
 'use strict';
-const localDate = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+const pad = n => String(n).padStart(2, '0');
+const localDate = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 function sportOf(name) {
-  const s = (name || '').toLowerCase();
+  const s = String(name || '').toLowerCase();
+  if (/strength|training|yoga|pilates|core/.test(s)) return 'other';
   if (/run|jog|treadmill/.test(s)) return 'run';
-  if (/row|erg/.test(s)) return 'row';
+  if (/rowing|^row|\brow\b|virtualrow|\berg/.test(s)) return 'row';
   if (/ride|bik|cycl/.test(s)) return 'bike';
   if (/swim/.test(s)) return 'swim';
   return 'other';
@@ -18,7 +21,9 @@ function haversine(a, b) {
 const all = (el, tag) => [...el.getElementsByTagNameNS('*', tag)];
 const num = (el, tag) => { const n = all(el, tag)[0]; return n ? parseFloat(n.textContent) : NaN; };
 const avg = xs => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : undefined;
+const human = s => String(s || '').replace(/^HKWorkoutActivityType/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').trim();
 
+/* ---------- TCX and GPX ---------- */
 function parseTcx(doc) {
   return all(doc, 'Activity').map(a => {
     let dist = 0, dur = 0;
@@ -26,8 +31,8 @@ function parseTcx(doc) {
       for (const c of l.children) { if (c.localName === 'DistanceMeters') dist += +c.textContent || 0; if (c.localName === 'TotalTimeSeconds') dur += +c.textContent || 0; }
     }
     const hr = all(a, 'Trackpoint').map(p => all(p, 'HeartRateBpm')[0]).filter(Boolean).map(h => num(h, 'Value')).filter(x => x > 30);
-    const id = all(a, 'Id')[0];
-    return { sport: sportOf(a.getAttribute('Sport')), date: localDate(id ? id.textContent.trim() : NaN), dist, dur, hr: avg(hr) };
+    const id = all(a, 'Id')[0], start = id ? Date.parse(id.textContent.trim()) : NaN;
+    return { sport: sportOf(a.getAttribute('Sport')), date: localDate(start), start, dist, dur, hr: avg(hr) };
   });
 }
 function parseGpx(doc) {
@@ -48,9 +53,11 @@ function parseGpx(doc) {
       }
     }
     const type = all(t, 'type')[0], name = all(t, 'name')[0];
-    return { sport: sportOf(type ? type.textContent : name ? name.textContent : 'run'), date: localDate(first), dist, dur, hr: avg(hr) };
+    return { sport: sportOf(type ? type.textContent : name ? name.textContent : 'run'), date: localDate(first), start: first, dist, dur, hr: avg(hr) };
   });
 }
+
+/* ---------- Strava activities.csv ---------- */
 function csvRows(text) {
   const rows = []; let row = [], cell = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -71,23 +78,119 @@ function parseStravaCsv(text) {
   // Strava repeats "Distance": the first is a display value, the last is metres.
   const dCol = last('Distance'), metres = col('Distance') !== dCol, tCol = col('Moving Time') >= 0 ? col('Moving Time') : last('Elapsed Time'), hCol = last('Average Heart Rate');
   return rows.slice(1).filter(r => r.length > 3).map(r => {
-    const d = parseFloat((r[dCol] || '').replace(/,/g, '')) || 0, hr = parseFloat(r[hCol]);
-    return { sport: sportOf(r[col('Activity Type')]), date: localDate(Date.parse(r[col('Activity Date')] + ' UTC')), dist: metres ? d : d * 1000, dur: parseFloat(r[tCol]) || 0, hr: hr > 30 ? Math.round(hr) : undefined, notes: (r[col('Activity Name')] || '').slice(0, 200) };
+    const d = parseFloat((r[dCol] || '').replace(/,/g, '')) || 0, hr = parseFloat(r[hCol]), start = Date.parse(r[col('Activity Date')] + ' UTC');
+    return { sport: sportOf(r[col('Activity Type')]), date: localDate(start), start, dist: metres ? d : d * 1000, dur: parseFloat(r[tCol]) || 0, hr: hr > 30 ? Math.round(hr) : undefined, notes: (r[col('Activity Name')] || '').slice(0, 200) };
   });
 }
-function parseFile(name, text) {
-  let list;
-  if (/\.csv$/i.test(name)) list = parseStravaCsv(text);
-  else {
-    const doc = new DOMParser().parseFromString(text.trim(), 'text/xml');
-    if (doc.getElementsByTagName('parsererror').length) throw new Error('This file could not be read.');
-    list = all(doc, 'TrainingCenterDatabase').length ? parseTcx(doc) : parseGpx(doc);
+
+/* ---------- Apple Health export ---------- */
+const decode = s => s.replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'" }[e]));
+const attrs = tag => { const o = {}; for (const m of tag.matchAll(/([\w:]+)="([^"]*)"/g)) o[m[1]] = decode(m[2]); return o; };
+const METRES = { km: 1000, m: 1, mi: 1609.344, yd: 0.9144, ft: 0.3048 };
+const SECONDS = { min: 60, s: 1, sec: 1, hr: 3600, h: 3600 };
+/* "2026-06-03 07:12:00 +0100": the date as the watch showed it, plus the instant. */
+const appleTime = s => Date.parse(String(s).replace(/^(\S+) (\S+) ([+-]\d\d)(\d\d)$/, '$1T$2$3:$4'));
+function appleWorkout(xml) {
+  const a = attrs(xml.slice(0, xml.indexOf('>') + 1));
+  let dist = (parseFloat(a.totalDistance) || 0) * (METRES[a.totalDistanceUnit] || 1000), hr;
+  for (const m of xml.matchAll(/<WorkoutStatistics\s[^>]*>/g)) {         // iOS 16 and later keep totals here
+    const w = attrs(m[0]);
+    if (/IdentifierDistance/.test(w.type) && w.sum) dist = Math.max(dist, parseFloat(w.sum) * (METRES[w.unit] || 1000));
+    if (w.type === 'HKQuantityTypeIdentifierHeartRate' && w.average) hr = Math.round(parseFloat(w.average));
   }
-  return list.filter(a => /^\d{4}-\d\d-\d\d$/.test(a.date) && a.dur >= 60).map(a => ({ ...a, dist: Math.round(a.dist), dur: Math.round(a.dur) }));
+  const type = a.workoutActivityType || '', sport = sportOf(human(type)), out = { sport, date: (a.startDate || '').slice(0, 10), start: appleTime(a.startDate), dist, dur: (parseFloat(a.duration) || 0) * (SECONDS[a.durationUnit] || 60), hr };
+  if (sport === 'other') { out.notes = human(type); if (/walk/i.test(type) && !hr) out.rpe = 2; }
+  return out;
 }
-/* Same sport and day, with distance and time within 2%, is the same activity. */
-const isDuplicate = (a, b) => a.sport === b.sport && a.date === b.date && Math.abs(a.dur - b.dur) <= 0.02 * b.dur + 5 && Math.abs((a.dist || 0) - (b.dist || 0)) <= 0.02 * (b.dist || 0) + 20;
-const api = { parseFile, parseStravaCsv, isDuplicate, sportOf };
+/* Reads the export as it streams past, so files of a gigabyte or more never sit in memory. */
+function appleScanner() {
+  let buf = '', age; const list = [], rest = [];
+  const START = /<(?:Workout|Me|Record type="HKQuantityTypeIdentifierRestingHeartRate")\s/g;
+  return {
+    push(text) {
+      buf += text; let pos = 0;
+      for (;;) {
+        START.lastIndex = pos; const m = START.exec(buf);
+        if (!m) { pos = Math.max(pos, buf.length - 80); break; }
+        const end = buf.indexOf('>', m.index);
+        if (end < 0) { pos = m.index; break; }
+        if (m[0].startsWith('<Workout') && buf[end - 1] !== '/') {
+          const close = buf.indexOf('</Workout>', end);
+          if (close < 0) { pos = m.index; break; }
+          list.push(appleWorkout(buf.slice(m.index, close))); pos = close + 10; continue;
+        }
+        const tag = buf.slice(m.index, end + 1);
+        if (m[0].startsWith('<Workout')) list.push(appleWorkout(tag));
+        else if (m[0].startsWith('<Me')) { const b = attrs(tag).HKCharacteristicTypeIdentifierDateOfBirth; if (/^\d{4}-/.test(b)) age = Math.floor((Date.now() - Date.parse(b)) / 31557600000); }
+        else { const a = attrs(tag); rest.push([a.startDate || '', parseFloat(a.value)]); }
+        pos = end + 1;
+      }
+      buf = buf.slice(pos);
+    },
+    result() { const r = rest.filter(x => x[1] > 25).sort((a, b) => a[0] < b[0] ? 1 : -1).slice(0, 14); return { list, age, restHr: avg(r.map(x => x[1])) }; }
+  };
+}
+/* Finds the largest file matching `want` inside a zip and returns it as a stream, or null. */
+async function unzip(file, want) {
+  const tail = new DataView(await file.slice(Math.max(0, file.size - 65557)).arrayBuffer());
+  let e = tail.byteLength - 22;
+  while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('not a zip');
+  const size = tail.getUint32(e + 12, true), offset = tail.getUint32(e + 16, true);
+  const bytes = await file.slice(offset, offset + size).arrayBuffer(), dir = new DataView(bytes); let best = null;
+  for (let p = 0; p + 46 <= dir.byteLength && dir.getUint32(p, true) === 0x02014b50;) {
+    const n = dir.getUint16(p + 28, true), name = new TextDecoder().decode(new Uint8Array(bytes, p + 46, n)), packed = dir.getUint32(p + 20, true);
+    if (want(name) && (!best || packed > best.packed)) best = { packed, method: dir.getUint16(p + 10, true), at: dir.getUint32(p + 42, true) };
+    p += 46 + n + dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
+  }
+  if (!best) return null;
+  const head = new DataView(await file.slice(best.at, best.at + 30).arrayBuffer()), from = best.at + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+  const raw = file.slice(from, from + best.packed);
+  return { total: best.packed, open: count => { const s = raw.stream().pipeThrough(count); return best.method === 8 ? s.pipeThrough(new DecompressionStream('deflate-raw')) : s; } };
+}
+async function parseApple(file, onProgress) {
+  const zip = /\.zip$/i.test(file.name) ? await unzip(file, n => /\.xml$/i.test(n) && !/cda/i.test(n)) : { total: file.size, open: count => file.stream().pipeThrough(count) };
+  if (!zip) throw new Error('no health data inside');
+  let seen = 0;
+  const count = new TransformStream({ transform(c, ctl) { seen += c.byteLength; if (onProgress) onProgress(Math.min(1, seen / zip.total)); ctl.enqueue(c); } });
+  const reader = zip.open(count).pipeThrough(new TextDecoderStream()).getReader(), scan = appleScanner();
+  let first = true;
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    if (first && value.length > 200) { if (!/HealthData/.test(value.slice(0, 20000))) throw new Error('not a Health export'); first = false; }
+    scan.push(value);
+  }
+  const r = scan.result(); return { ...r, list: clean(r.list) };
+}
+
+/* A zip is either Strava's export, which holds activities.csv, or Apple Health's. */
+async function parseZip(file, onProgress) {
+  const csv = await unzip(file, n => /(^|\/)activities\.csv$/i.test(n));
+  if (!csv) return parseApple(file, onProgress);
+  return { list: clean(parseStravaCsv(await new Response(csv.open(new TransformStream())).text())) };
+}
+
+/* ---------- shared ---------- */
+const clean = list => list.filter(a => a && /^\d{4}-\d\d-\d\d$/.test(a.date) && a.dur >= 60 && a.dur < 172800).map(a => {
+  const o = { ...a, dist: Math.round(a.dist) || 0, dur: Math.round(a.dur) };
+  if (!Number.isFinite(o.start)) delete o.start;
+  Object.keys(o).forEach(k => o[k] === undefined && delete o[k]);
+  return o;
+});
+function parseFile(name, text) {
+  if (/\.csv$/i.test(name)) return clean(parseStravaCsv(text));
+  const doc = new DOMParser().parseFromString(text.trim(), 'text/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('This file could not be read.');
+  return clean(all(doc, 'TrainingCenterDatabase').length ? parseTcx(doc) : parseGpx(doc));
+}
+/* The same workout often arrives twice, from the watch, Strava and by hand. A shared start time settles it;
+   without one, the same sport and day with similar distance and time counts as the same. */
+function isDuplicate(a, b) {
+  if (a.sport !== b.sport) return false;
+  if (a.start && b.start) return Math.abs(a.start - b.start) < 180000;
+  return a.date === b.date && Math.abs(a.dur - b.dur) <= 0.1 * b.dur + 30 && Math.abs((a.dist || 0) - (b.dist || 0)) <= 0.06 * (b.dist || 0) + 50;
+}
+const api = { parseFile, parseApple, parseZip, appleScanner, isDuplicate, sportOf, clean };
 root.Importers = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

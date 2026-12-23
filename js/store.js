@@ -1,4 +1,4 @@
-/* Storage. Every record is one document: 'profile', 'plan' or 'a-<id>' for an activity.
+/* Storage. Every record is one document: 'profile', 'plan', 'a-<id>' for an activity or 'h-<id>' for a health entry.
    - Opened as an ordinary website or file: kept in this browser (localStorage).
    - Opened as a Claude artifact: also synced to the viewer's own private database.
      Edits queue in `pending` until the database confirms them, so nothing is lost offline. */
@@ -6,13 +6,13 @@
 'use strict';
 const KEY = 'lane-one-v1', hosted = !!(window.claude && window.claude.use);
 let docs = {}, pending = {}, col = null, live = false, busy = false, sample = null, notify = () => {};
-let status = hosted ? 'Connecting' : 'Saved in this browser';
+let uid = null, soon = 0, status = hosted ? 'Connecting' : 'Saved in this browser';
 
 function read() {
-  try { const x = JSON.parse(localStorage.getItem(KEY)); if (x) { docs = x.docs || {}; pending = x.pending || {}; } } catch (e) { /* storage blocked: memory only */ }
+  try { const x = JSON.parse(localStorage.getItem(KEY)); if (x) { docs = x.docs || {}; pending = x.pending || {}; uid = x.uid || null; } } catch (e) { /* storage blocked: memory only */ }
 }
 function write() {
-  try { localStorage.setItem(KEY, JSON.stringify({ docs, pending })); }
+  try { localStorage.setItem(KEY, JSON.stringify({ docs, pending, uid })); }
   catch (e) { if (!hosted) setStatus('Not saved: this browser is blocking storage'); }
 }
 function setStatus(s) { if (s !== status) { status = s; notify(); } }
@@ -54,6 +54,8 @@ async function connect() {
     const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
     const id = db && user && await user.id();
     if (!id) return setStatus('Saved in this browser only');
+    if (uid && uid !== id) { docs = {}; pending = {}; notify(); }           // another person used this browser: never mix two people's records
+    uid = id; write();
     col = db.collection('data/users/' + id);
     const slow = setTimeout(() => { if (!live) setStatus('Offline: showing the copy in this browser'); }, 10000);
     col.onSnapshot(snap => {
@@ -64,7 +66,7 @@ async function connect() {
       for (const k in pending) { if (pending[k] === null) delete next[k]; else next[k] = pending[k]; }
       docs = next; live = true; write();
       if (Object.keys(pending).length) flush(); else setStatus('Synced');
-      notify();
+      clearTimeout(soon); soon = setTimeout(notify, 120);                 // a big import confirms hundreds of writes; redraw once
     }, () => { clearTimeout(slow); live = false; setStatus('Saved in this browser only'); });
   } catch (e) { setStatus('Saved in this browser only'); }
 }
@@ -81,6 +83,7 @@ window.Store = {
     const d = sample || docs;
     return Object.keys(d).filter(k => k.startsWith('a-')).map(k => d[k]).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0));
   },
+  get health() { const d = sample || docs; return Object.keys(d).filter(k => k.startsWith('h-')).map(k => d[k]); },
   get status() { return sample ? 'Sample data: nothing is saved' : status; },
   get isSample() { return !!sample; },
   hosted,

@@ -1,6 +1,6 @@
 # Lane One
 
-A training log and plan builder for running, rowing and other cardio. It is a plain website: no build step, no accounts, no dependencies.
+A training log and plan builder for running, rowing and other cardio. It is a plain website: no build step, no accounts, no dependencies, and nothing to pay for.
 
 **Goals:** 5K, 10K, half marathon, marathon, 2k row, 5k row. Cycling, swimming and other activities can be logged and count towards fitness.
 
@@ -10,6 +10,18 @@ Download the repository and open `index.html` in a browser. Nothing to install. 
 
 To use it on a phone, host the folder on any static host (for example GitHub Pages: Settings > Pages > Deploy from a branch). It can then be added to the home screen and works offline.
 Published as a Claude artifact, it also syncs to a private database for each signed-in person.
+
+## Import workouts
+
+All routes are free. The app shows the steps under **Log > Import**.
+
+| From | File |
+|---|---|
+| Apple Watch, Apple Fitness | `export.zip` from the iPhone Health app. Read on your device; only workouts, average resting heart rate and age are kept |
+| Strava (free account) | The archive zip Strava emails you, or its `activities.csv` |
+| Garmin, Coros, Polar, Suunto and others | TCX or GPX |
+
+Importing again skips workouts already in the log. A website cannot read Apple Health live: Apple only allows that for apps installed from the App Store. **Plan > Add to calendar** puts sessions on an iPhone and Apple Watch calendar.
 
 ## Tests
 
@@ -24,7 +36,8 @@ node --test test/*.test.js
 | File | Purpose |
 |---|---|
 | `js/engine.js` | All training science: predictions, zones, load, plan builder. No page access |
-| `js/importers.js` | TCX, GPX and Strava `activities.csv` |
+| `js/health.js` | Injuries, illness and conditions, and how they ease the plan |
+| `js/importers.js` | Apple Health, Strava export, TCX and GPX |
 | `js/store.js` | Saving, and syncing when hosted as an artifact |
 | `js/app.js`, `css/app.css` | Interface |
 
@@ -42,6 +55,9 @@ node --test test/*.test.js
 | Maximum heart rate | 208 - 0.7 x age, unless you enter a measured one |
 | Heart-rate zones | Share of heart-rate reserve, or of maximum if resting rate is unknown |
 | Training load | Banister TRIMP from average heart rate, otherwise session RPE x minutes; scaled so an hour at threshold is 100 |
+| Injury traffic light | Worst pain 0-3 train, 4-5 easy and shorter, 6+ stop; worse next day moves up a level. Follows the pain-monitoring approach in [Silbernagel et al. 2007](https://consensus.app/papers/details/w:4da49c5f-c08e-489d-abe1-d3dd02e57aac/?utm_source=claude_desktop), a small trial in Achilles tendinopathy. Published cut-offs vary, so the exact bands are **convention** |
+| Suspected stress fracture | Stops loading until a clinician clears it, then any pain stops it again |
+| Illness | The "neck check": **convention** |
 | Weekly growth, lighter fourth week, goal realism, taper size | **Coaching convention** |
 
-This is general guidance, not medical advice.
+This is general guidance, not medical advice. The health log cannot diagnose.

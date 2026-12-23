@@ -86,7 +86,7 @@ function hrRange(p, band) {
 const trimpRate = r => r * 0.64 * Math.exp(1.92 * r);
 function load(a, p) {
   const min = a.dur / 60, mx = maxHr(p || {});
-  if (a.hr && mx) {
+  if (a.hr && mx && !p.noHr) {                                           // noHr: a condition or medicine makes heart rate misleading
     const rest = (p && p.restHr) || 60;
     const r = clamp((a.hr - rest) / (mx - rest), 0, 1);
     return min * trimpRate(r) / (60 * trimpRate(0.85)) * 100;
@@ -450,11 +450,11 @@ function matchPlan(sessions, acts) {
 }
 /* Coaching notes from the last two weeks. */
 function advice(o) {
-  const { plan, acts, profile, today } = o, notes = [];
+  const { plan, acts, profile, today } = o, notes = [], off = o.off || (() => false);   // off(date): injured or ill that day
   const recent = acts.filter(a => a.date > addDays(today, -14) && a.date <= today);
   if (plan) {
     const m = matchPlan(plan.sessions, acts), g = GOALS[plan.goal];
-    const due = plan.sessions.filter(s => s.date < today && s.date >= addDays(today, -14) && !s.race);
+    const due = plan.sessions.filter(s => s.date < today && s.date >= addDays(today, -14) && !s.race && !off(s.date));
     const done = due.filter(s => m[s.id]);
     if (due.length >= 4 && done.length / due.length < 0.6) notes.push({ level: 'warn', rebuild: true, text: `You completed ${done.length} of ${due.length} planned sessions in the last two weeks. Rebuild the plan from your real training rather than cramming the missed ones.` });
     const easy = due.filter(s => s.kind === 'easy' || s.kind === 'long').map(s => m[s.id]).filter(a => a && a.rpe);
