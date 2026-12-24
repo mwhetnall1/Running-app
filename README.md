@@ -2,7 +2,7 @@
 
 A training log and plan builder for running, rowing and other cardio. It is a plain website: no build step, no accounts, no dependencies, and nothing to pay for.
 
-**Goals:** 5K, 10K, half marathon, marathon, 2k row, 5k row. Cycling, swimming and other activities can be logged and count towards fitness.
+**Goals:** 5K, 10K, half marathon, marathon, 2k, 5k, 6k and 10k row, on the erg or on the water. Cycling, swimming and other activities can be logged and count towards fitness.
 
 ## Run it
 
@@ -21,6 +21,10 @@ Published as a Claude artifact, it also syncs to a private database for each sig
 | Log | Activities by month, with search. Importing, Strava and backup are under **More** |
 | Progress | Fitness trend, training time, effort and race predictions |
 | Health | What you can do today, injuries, illness, conditions and history |
+
+## Matching activities to the plan
+
+An activity completes a planned session on the same day in the same sport, or in the sport offered instead while you are injured. If it clearly differs, such as a short easy run on an interval day, the app asks when you log it. Imports that differ stay unlinked: open the activity, or the session, to link it. **Unlink** undoes a match. Changing an activity's day or sport drops its link.
 
 ## Import workouts
 
@@ -66,8 +70,9 @@ node --test test/*.test.js
 
 | File | Purpose |
 |---|---|
-| `js/engine.js` | All training science: predictions, zones, load, plan builder. No page access |
+| `js/engine.js` | All training science. `outlook()` is the one source of every prediction and target pace; also zones, load, plan builder. No page access |
 | `js/health.js` | Injuries, illness and conditions, and how they ease the plan |
+| `js/checks.js` | Whether saved data, backups and entries are well formed and possible |
 | `js/importers.js` | Apple Health, Strava export, TCX and GPX |
 | `js/store.js` | Saving, and syncing when hosted as an artifact |
 | `js/tour.js` | First-time tour on sample data, and the setup checklist |
@@ -80,17 +85,34 @@ node --test test/*.test.js
 | Running fitness and race times | Daniels & Gilbert VDOT equations, tested against published VDOT 50 values |
 | Training paces | Easy 62-72% of VDOT, threshold 88%, intervals 97.5%, repetitions at mile pace |
 | Marathon prediction | Slowed for low mileage. Standard formulas were at least 10 min too fast for half of recreational runners ([Vickers & Vertosick 2016](https://consensus.app/papers/details/w:fd801e6e-5c9b-4c72-9c2a-a2f6355513ac/?utm_source=claude_desktop)). The size of the correction (10% at 25 km a week, none at 80) is a **rule of thumb** |
+| Weekly distance for the marathon | Your six-week average. Until six weeks are logged, the higher of the log and the distance entered with the goal |
+| Which results count | Races, time trials and dated best times from the last 120 days; nearly all-out workouts set a minimum, and easy or planned training does not count. A later, slower race shares the estimate with an older, faster one in proportion to recency, and every result fades out over its last 30 days. The weights are a **judgement** |
+| Goal check | Uses the same estimate and range as the race estimate, so the two agree |
 | Race estimate range | One standard deviation either side of the estimate: running 2% up to 10K and 3% beyond, rowing 1%, from published race-to-race variation. Widening it when the source race is a different distance is a **judgement** |
-| Long-run limit | At most 10% beyond the longest run of the previous 30 days ([Frandsen et al. 2025](https://consensus.app/papers/details/w:2232269e-aa05-4cef-a210-10570472259c/?utm_source=claude_desktop)). That study found no link with week-to-week ratios, so no acute:chronic score is shown |
+| Session-length limit | One rule for every planned run, hard ones included, and for the warnings: at most 10% beyond the longest run of the previous 30 days ([Frandsen et al. 2025](https://consensus.app/papers/details/w:2232269e-aa05-4cef-a210-10570472259c/?utm_source=claude_desktop)). That study found no link with week-to-week ratios, so no acute:chronic score is shown. Up to 5 km, 10% is too small a change to schedule, so runs may grow by 0.5 km instead: a **rule of thumb**. Rowing uses 15%, or 5 min on short sessions |
+| Long session needed for a goal | 5 km for a 5K, 6 km for a 10K, 14 km for a half, 24 km for a marathon; 40 min for a 2k row, 45 min for a 5k or 6k, 60 min for a 10k. The goal form warns when a plan cannot reach it. **Rule of thumb** |
+| Restart after a break | A week or more with nothing logged offers one button that rebuilds from today, at 80% of the earlier weekly amount, 65% after two weeks and 50% after four. **Rule of thumb** |
+| What sets targets and estimates | Races, time trials and results you enter. A workout logged at 9 or 10 of 10 sets a minimum, unless it was a planned session. Easy and long sessions never count: until there is a result, targets go by effort |
 | Rowing power | Concept2: watts = 2.80 / pace³ |
 | Rowing predictions | Paul's law: 5 s/500 m slower per doubling of distance |
 | Rowing zones | UT2, UT1, AT, TR and AN as shares of 2k power. **Coaching convention**; club definitions vary |
+| Rowing on the water | Time, stroke rate and effort, with no splits or predicted times. Distance pieces become the time they take at 2:00 per 500 m. Results out there never change erg splits. **Judgement** |
+| Longer rowing goals | 6k and 10k peak with 2 km and 3 km pieces at race split. Race stroke rates are **coaching convention** |
+| Already training a lot | Volume above the usual ceiling is kept, not cut, with longer easy days. A peak you set is approached by the same weekly growth. The long run can reach a quarter of the week. **Judgement** |
+| Marathon long runs | Once the longest is reached, the next are 75% and 88% of it, and the last full week is long. **Coaching convention** |
+| Your own sessions and zones | Zones you type replace the worked-out ones. An edited session is typed by its hardest part and checked against the length limit |
 | Maximum heart rate | 208 - 0.7 x age, unless you enter a measured one |
 | Heart-rate zones | Share of heart-rate reserve, or of maximum if resting rate is unknown |
+| Weekly check-in | Two or more warning signs, or half the sessions missed, suggest easing by about a fifth. Progress adds easy distance only, up to 10% a week below 30 km and 7% above. The cut-offs are a **judgement** |
+| Tune-up races | Two easy days before; two, three or seven after, by distance. **Coaching convention** |
+| Strength | One or two short sessions, never before a hard or long day. Reviews found strength training usually improves running economy and time trials ([Blagrove et al. 2018](https://doi.org/10.1007/s40279-017-0835-7)), with a small effect on rowing performance ([Thiele et al. 2020](https://doi.org/10.1080/02640414.2020.1745502)). The exercises are lighter than most of those studied, so expect less |
+| How hard you train | Threshold and steady work is moderate; intervals and races are hard; warm-ups and rests are easy. The shares are a **rule of thumb** |
 | Training load | Banister TRIMP from average heart rate, otherwise session RPE x minutes; scaled so an hour at threshold is 100 |
 | Injury traffic light | Worst pain 0-3 train, 4-5 easy and shorter, 6+ stop; worse next day moves up a level. Follows the pain-monitoring approach in [Silbernagel et al. 2007](https://consensus.app/papers/details/w:4da49c5f-c08e-489d-abe1-d3dd02e57aac/?utm_source=claude_desktop), a small trial in Achilles tendinopathy. Published cut-offs vary, so the exact bands are **convention** |
-| Suspected stress fracture | Stops loading until a clinician clears it, then any pain stops it again |
+| Suspected stress fracture | Holds every session in the sports it affects, for the whole plan and the calendar, until a clinician clears it. Then any pain stops it again |
 | Illness | The "neck check": **convention** |
+| Coming back from injury | Short and easy, then normal easy, then hard. The order follows return-to-running reviews ([George et al. 2024](https://consensus.app/papers/details/w:44bd7be3-06ed-4f61-9c35-9a72f6911c0e/?utm_source=claude_desktop), tibial bone stress, mostly expert opinion). The length of each step, a quarter then half of the time affected, is a **judgement** |
+| How fast someone can improve | Gains level off over a block, with a 16-week constant. The shape is well known; the rates and the constant are a **judgement** |
 | Training styles | Session menus are **coaching convention**. Sub-threshold pace is 82-86% of VDOT. Running weeks are kept within 2 km of Balanced; 4-day Polarised plans starting from very low mileage can be lighter |
 | Weekly growth, lighter fourth week, goal realism, taper size | **Coaching convention** |
 
