@@ -204,7 +204,7 @@ const openWeeks = new Set();
 function viewHome() {
   const { plan, acts } = F;
   if (!plan && !acts.length) return Store.status === 'Connecting' && performance.now() < 8000 ? `<div class="wrap home solo"><div class="card now" aria-busy="true"><p class="soft">Loading your training</p></div></div>` : welcome();
-  const back = away(), main = `${back ? backCard(back) : todayCard()}${healthStrip()}${plan && plan.date < F.t ? '' : Tour.checklist()}${weekCard()}`;
+  const back = away(), main = `${back ? backCard(back) : todayCard()}${checkInCard()}${healthStrip()}${plan && plan.date < F.t ? '' : Tour.checklist()}${weekCard()}`;
   if (!plan) return `<div class="wrap home solo"><div class="stack">${main}${onlyHere()}<section class="card"><h2>Recent</h2><ul class="list">${acts.slice(0, 5).map(actItem).join('')}</ul></section></div></div>`;
   return `<div class="wrap home"><div class="stack">${main}${onlyHere()}</div><div class="stack side" id="plan">${planCard()}${estimateCard()}</div><div class="stack lower">${weeksCard()}</div></div>`;
 }
@@ -284,6 +284,51 @@ function healthStrip() {
   return race + H.returning(F.health, t).map(b => `<section class="alert warn"><h2><span>${icon('ease')}Easing back in</span> ${esc(H.title(b.r))}</h2><p>${backText(b)}</p>${H.isActive(b.r, t) ? '' : '<button data-act="health">Open health log</button>'}</section>`).join('') + l.map(r => ({ r, g: H.guidance(r, t) })).sort((a, b) => b.g.level - a.g.level).map(({ r, g }) => `<section class="alert ${LCLASS[g.level]}"><h2><span>${icon(g.level ? 'alert' : 'check')}${LIGHT[g.level]}</span> ${esc(H.title(r))}</h2><p>${esc(g.text)}</p>${r.kind === 'injury' ? `<button data-check="${esc(r.id)}">${H.lastCheck(r).date !== t ? 'Check in today' : 'Update check-in'}</button>` : `<button data-heal="${esc(r.id)}">I am better</button>`}</section>`).join('');
 }
 const backText = b => `${b.step === 1 ? `Step 1 of 3: short and easy until ${day(E.addDays(b.easyFrom, -1), DM)}. Normal easy training follows, and hard sessions return from ${day(b.hardFrom, DM)}.` : `Step 2 of 3: normal easy training. Hard sessions return from ${day(b.hardFrom, DM)}.`} If pain comes back, log it.`;
+/* ---------- weekly check-in: Sunday looks at this week, Monday at the one just gone ---------- */
+function weekFacts() {
+  const { plan, t, acts } = F, d = E.dow(t); if (!plan || d !== 6 && d !== 0 || E.diffDays(t, plan.date) < 8 || away()) return null;
+  const start = d === 6 ? E.monday(t) : E.addDays(E.monday(t), -7), end = E.addDays(start, 6), next = E.addDays(start, 7), g = E.GOALS[plan.goal], sport = g.sport;
+  if ((Store.plan.checkins || []).some(c => c.week === start)) return null;
+  const due = plan.sessions.filter(s => s.date >= start && s.date <= end && s.date >= (plan.created || '') && !s.race && !s.skip && !s.rest && !s.goal && (F.m[s.id] || s.date < t)), done = due.filter(s => F.m[s.id]);
+  if (!due.length) return null;
+  const val = a => sport === 'run' ? (a.dist || 0) / 1000 : a.dur / 60, vol = (a, b) => acts.filter(x => x.sport === sport && x.date >= a && x.date <= b).reduce((n, x) => n + val(x), 0);
+  const rpe = done.filter(s => s.kind === 'easy' || s.kind === 'long').map(s => F.m[s.id].rpe).filter(Boolean), w = Store.plan.weeks.find(x => x.start === next);
+  const planned = Store.plan.sessions.filter(s => s.date >= next && s.date <= E.addDays(next, 6) && s.sport === sport && !s.race && !s.skip).reduce((n, s) => n + val(s), 0);
+  const lv = [next, E.addDays(next, 3)].map(x => H.levels(F.health, t, x).lv[sport]);
+  return { start, end, next, sport, due: due.length, done: done.length, vol: vol(start, end), easyRpe: rpe.length ? rpe.reduce((a, b) => a + b, 0) / rpe.length : null, eased: Math.max(...lv) > 0, planned,
+    next7: !w ? 'normal' : w.phase === 'taper' || w.phase === 'race' ? 'taper' : w.cut ? 'lighter' : 'normal', recent: Math.max(...[0, 1, 2, 3].map(i => vol(E.addDays(start, -7 * i), E.addDays(end, -7 * i)))), longest: E.longestRecent(acts, sport, t) };
+}
+function checkInCard() {
+  const w = weekFacts(); if (!w) return '';
+  return `<section class="card" aria-labelledby="wk-in"><h2 id="wk-in">How was your week?</h2><p style="margin-top:8px">You did <b>${w.done} of ${w.due}</b> ${w.due === 1 ? 'session' : 'sessions'}${F.t <= w.end ? ' so far' : ''}, ${w.sport === 'run' ? long(w.vol * 1000) : mins(w.vol * 60)} in all. Three quick taps will tell you whether to change next week.</p><div class="row" style="margin-top:12px"><button data-act="weekin">Check in</button></div></section>`;
+}
+const FEEL = [['sleep', 'Sleep', ['Good', 'So-so', 'Poor']], ['sore', 'Soreness', ['Fresh', 'A bit sore', 'Very sore']], ['mood', 'Motivation', ['Keen', 'So-so', 'Low']]];
+function weekForm() {
+  const w = weekFacts(); if (!w) return;
+  const p = Store.plan, change = { keep: 'Keep next week as planned', ease: 'Ease next week', progress: 'Do a little more next week' };
+  show(`<form id="f-week" novalidate><h2 id="dlg-title">Weekly check-in</h2><p class="soft">${date(w.start)} to ${date(w.end)}: ${w.done} of ${w.due} sessions, ${w.sport === 'run' ? long(w.vol * 1000) : mins(w.vol * 60)}.</p><div class="fields">
+    ${FEEL.map(([k, name, l]) => `<fieldset class="full"><legend>${name}</legend><div class="chips">${l.map((x, i) => `<label><input type="radio" id="w-${k}-${i}" name="w-${k}" value="${i}"><span>${x}</span></label>`).join('')}</div></fieldset>`).join('')}</div>
+    <div id="w-out" aria-live="polite" style="margin-top:20px"><p class="soft">Tap one answer in each row.</p></div><div class="actions"><button class="main" id="w-go" hidden></button><button type="button" id="w-no" hidden>Leave it as planned</button><button type="button" class="quiet push" data-act="close">Later</button></div></form>`, 'week');
+  const picked = () => Object.fromEntries(FEEL.map(([k]) => { const e = $(`input[name=w-${k}]:checked`); return [k, e ? +e.value : null]; }));
+  let made = null;
+  const upd = () => {
+    const a = picked(); if (Object.values(a).includes(null)) return;
+    let r = E.weekAdvice({ ...w, ...a, next: w.next7 }), after = E.adjustWeek(p.sessions, w.next, E.addDays(w.next, 6), r.change, w);
+    if (r.change === 'progress' && after.every((s, i) => s === p.sessions[i])) r = { change: 'keep', why: 'You had a strong week, and next week already grows as much as is sensible.' };
+    const val = s => w.sport === 'run' ? s.dist / 1000 : s.dur / 60, sum = l => l.filter(s => s.date >= w.next && s.date <= E.addDays(w.next, 6) && s.sport === w.sport && !s.race && !s.skip).reduce((n, s) => n + val(s), 0), fmt = v => w.sport === 'run' ? long(v * 1000) : mins(v * 60);
+    made = { r, a };
+    $('#w-out').innerHTML = `<h3>${change[r.change]}</h3><p style="margin-top:8px">${esc(r.why)}</p>${r.change === 'keep' ? '' : `<p class="soft" style="margin-top:8px">${fmt(sum(p.sessions))} becomes ${fmt(sum(after))}. Nothing changes unless you accept.</p>`}`;
+    $('#w-go').hidden = false; $('#w-go').textContent = r.change === 'keep' ? 'Done' : r.change === 'ease' ? 'Ease next week' : 'Add a little'; $('#w-no').hidden = r.change === 'keep';
+  };
+  dlg.oninput = upd;
+  const save = yes => {
+    const now = Store.plan, { r, a } = made, took = yes && r.change !== 'keep', after = took && E.adjustWeek(now.sessions, w.next, E.addDays(w.next, 6), r.change, w);
+    dlg.close(); Store.set('plan', { ...now, checkins: [...(now.checkins || []).slice(-60), { week: w.start, ...a, change: took ? r.change : 'keep' }], ...(took ? { sessions: after } : {}) });
+    toast(took ? r.change === 'ease' ? 'Next week is shorter' : 'A little added to next week' : 'Checked in. Next week stays as planned.', () => Store.set('plan', now));
+  };
+  $('#f-week').onsubmit = e => { e.preventDefault(); if (made) save(true); };
+  $('#w-no').onclick = () => { if (made) save(false); };
+}
 /* 3. How is my week going? Pale column = planned time, solid = done. */
 function weekCard() {
   const { plan, acts, t } = F, m0 = E.monday(t), used = new Set(Object.values(F.m).map(a => a.id)), raceDur = plan && (plan.target || 3600);
@@ -584,7 +629,7 @@ function sessionCard(id) {
     ${s.was ? `<div class="note warn"><b>Eased</b><span>The plan had ${esc(H.lower(s.was))}. ${s.hold ? 'It comes back once a clinician clears you.' : 'It comes back when your health log improves.'}</span><button data-act="health">Open health log</button></div>` : ''}
     ${a ? `<div class="note ok"><b>Done</b><span>${esc([fmtDist(a.sport, a.dist), hms(a.dur), rate(a)].filter(Boolean).join(', '))}</span></div>` : ''}
     ${near.map(x => `<div class="note"><span>You logged ${esc(H.lower(actTitle(x)))}, ${actLine(x)}, that day. It is not linked.</span><button data-link="${esc(x.id)}" data-to="${esc(id)}">Link it</button></div>`).join('')}
-    <details class="more"><summary>Why this session</summary><p>${esc(s.why)}</p></details>
+    ${s.adj ? `<p class="soft" style="margin-top:8px">${s.adj === 'ease' ? 'Shortened' : 'Lengthened a little'} after your weekly check-in.</p>` : ''}<details class="more"><summary>Why this session</summary><p>${esc(s.why)}</p></details>
     ${open ? `<div style="margin-top:12px">${field('s-date', 'Move to', `<input id="s-date" type="date" value="${s.date < F.t ? F.t : s.date}" min="${F.t}" max="${E.addDays(F.plan.date, -1)}">`)}<div id="s-warn" role="status"></div></div>` : ''}<p class="err" id="err" role="alert"></p>
     <div class="actions">${a ? `<button class="main" data-edit="${esc(a.id)}">Edit activity</button>` : s.date <= F.t && !s.rest ? `<button class="main" data-logsession="${esc(id)}">Log</button>` : ''}${open ? `<button data-move="${esc(id)}">Move</button><button data-skip="${esc(id)}">${s.skip ? 'Restore' : 'Skip'}</button>` : ''}<button data-act="close" class="quiet push">Close</button></div></div>`);
   if (open) { const warn = () => { const to = val('s-date'), c = to && to !== s.date && clash(id, to); $('#s-warn').innerHTML = c ? noteHtml({ level: 'warn', text: clashText(c, to) }) : ''; }; dlg.oninput = warn; warn(); }
@@ -628,7 +673,7 @@ function makePlan(o, p) {
   }
   sessions = easeSeam(sessions, kept);
   if (p) ({ sessions, lost } = keepChanges(sessions, p, o));
-  return { plan: { goal: o.goal, date: o.date, target: o.target, days: o.days, longDay: o.longDay, cross: o.cross, vol: o.vol, style: o.style, created: F.t, sessions: [...kept, ...sessions], weeks }, lost };
+  return { plan: { goal: o.goal, date: o.date, target: o.target, days: o.days, longDay: o.longDay, cross: o.cross, vol: o.vol, style: o.style, created: F.t, sessions: [...kept, ...sessions], weeks, ...(p && p.checkins ? { checkins: p.checkins } : {}) }, lost };
 }
 /* A move is kept if the new plan has the same kind of session on the original day and the new day is still free of clashes.
    A skip is kept if that day has a session: the day was the problem, whatever is planned on it. */
@@ -1124,7 +1169,7 @@ function toast(msg, undo, ms) {
   el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, ms || (undo ? 9000 : 5000));
 }
 const ACTS = {
-  review: () => reviewForm(), goal: goalForm, target: targetForm, pickup: pickUp, style: styleForm, plandetail: planDetail, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, shortcut: shortcutForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
+  weekin: weekForm, review: () => reviewForm(), goal: goalForm, target: targetForm, pickup: pickUp, style: styleForm, plandetail: planDetail, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, shortcut: shortcutForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
   injury: () => healthForm({ kind: 'injury' }), illness: () => healthForm({ kind: 'illness' }), condition: () => healthForm({ kind: 'condition' }),
   clearfind: () => { filter = search = ''; shown = 60; render(); },
   more: () => { shown += 100; $('#log-list').innerHTML = logList(); },
@@ -1279,7 +1324,7 @@ Tour.init({ show, render, icon, esc, today, day, toast, facts: () => F, sample: 
 function start(saved) {
   Store.init(render); render(); receive();
   if (saved && saved.form) {                                               // the page was updated while a form was open: put it back
-    const f = { log: logForm, goal: goalForm, target: targetForm, profile: profileForm, health: healthForm, check: checkForm, strava: stravaForm, review: reviewForm }[saved.form.name];
+    const f = { log: logForm, goal: goalForm, target: targetForm, profile: profileForm, health: healthForm, check: checkForm, strava: stravaForm, review: reviewForm, week: weekForm }[saved.form.name];
     const put = ticks => (saved.vals || []).forEach(([id, v]) => { const el = document.getElementById(id); if (el && (typeof v === 'boolean' || !ticks)) el[typeof v === 'boolean' ? 'checked' : 'value'] = v; });
     const refresh = name => dlg.oninput && dlg.oninput({ target: { name } });
     if (f) { f(saved.form.arg); put(true); refresh('sport'); put(false); refresh(); }   // sport and goal first: they decide units and options

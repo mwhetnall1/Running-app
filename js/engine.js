@@ -660,6 +660,65 @@ function buildPlan(o) {
   return { weeks, sessions };
 }
 
+/* ---------- weekly check-in ----------
+   One suggestion for the coming week: keep, ease or progress, with the reason in a sentence. The cut-offs are our own judgement.
+   o: {sport, done, due: sessions finished and due this past week, easyRpe: average effort of easy sessions or null,
+       sleep, sore, mood: 0 good, 1 so-so, 2 poor, eased: the health log is easing this sport, next: 'normal', 'lighter' or 'taper',
+       recent: most done in one of the last four weeks, planned: the coming week as planned (km or minutes)} */
+const weekLimit = (recent, sport) => recent * (sport === 'run' && recent < 30 ? 1.10 : 1.07);
+function weekAdvice(o) {
+  const run = o.sport === 'run', poor = [[o.sleep, 'poor sleep'], [o.sore, 'soreness'], [o.mood, 'low motivation']].filter(x => x[0] === 2).map(x => x[1]);
+  if (o.easyRpe >= 5) poor.push(`easy ${run ? 'runs' : 'rows'} that felt hard`);
+  const list = poor.length > 1 ? `${poor.slice(0, -1).join(', ')} and ${poor[poor.length - 1]}` : poor[0], rate = o.due ? o.done / o.due : 1;
+  const out = (change, why) => ({ change, why });
+  if (o.eased) return out('keep', 'Your health log is already easing your sessions, so nothing more needs to change.');
+  const tired = poor.length >= 2, behind = o.due >= 2 && rate <= 0.5;
+  if (tired || behind) {
+    if (o.next !== 'normal') return out('keep', `Next week is already ${o.next === 'taper' ? 'a taper week' : 'lighter'}, which is what you need${tired ? ` after ${list}` : ''}.`);
+    return out('ease', tired ? `You reported ${list}, so a shorter week should help you absorb the training.` : `You finished ${o.done} of ${o.due} sessions, so a shorter week is easier to complete in full than catching up.`);
+  }
+  if (rate >= 0.9 && o.due >= 2 && !poor.length && o.sleep === 0 && o.sore === 0 && o.mood === 0 && !(o.easyRpe > 4)) {
+    if (o.next !== 'normal') return out('keep', `You had a strong week. Next week is ${o.next === 'taper' ? 'a taper week' : 'planned to be lighter'}, and that is when the work pays off.`);
+    if (weekLimit(o.recent, o.sport) - o.planned < (run ? 1 : 10)) return out('keep', 'You had a strong week, and next week already grows as much as is sensible.');
+    return out('progress', `You finished ${o.done === o.due ? 'every session' : 'nearly everything'} and feel fresh, so there is room for a little more easy ${run ? 'distance' : 'rowing'}.`);
+  }
+  return out('keep', poor.length ? `One thing to watch: ${list}. The plan as it stands is still right, so see how the week goes.` : rate < 0.9 ? `You finished ${o.done} of ${o.due} sessions, close enough to carry on as planned.` : 'The week went to plan, so carry on.');
+}
+/* Apply a suggestion to the sessions between `from` and `to`. Only easy distance changes, plus one repeat fewer in a hard session when easing.
+   Progressing never takes the week past weekLimit or any session past nextLongest. ctx: {sport, recent, longest}. Units: km or minutes. */
+function adjustWeek(sessions, from, to, change, ctx) {
+  const run = ctx.sport === 'run', unit = run ? 1000 : 60, key = run ? 'd' : 't', step = run ? 0.5 : 5, least = run ? 2 : 15, size = s => run ? s.dist / 1000 : s.dur / 60;
+  const mine = s => s.date >= from && s.date <= to && s.sport === ctx.sport && !s.race && !s.rest && !s.skip && !s.test && !s.adj;
+  const easyStep = s => s.steps.findIndex(x => !x.n && (x.z === 'easy' || x.z === 'ut2') && x[key]);
+  const grown = (s, by) => {                                               // `by` km or minutes on the main easy step
+    const k = easyStep(s); if (k < 0 || !by) return s;
+    const add = Math.max(by * unit, least * unit - s.steps[k][key]); if (by < 0 && add >= 0) return s;
+    const steps = s.steps.map((x, i) => i === k ? { ...x, [key]: x[key] + add } : x);
+    return { ...s, steps, adj: change, ...(run ? { dist: s.dist + add, dur: Math.round(s.dur * (s.dist + add) / s.dist) } : { dur: s.dur + add }) };
+  };
+  if (change === 'ease') return sessions.map(s => {
+    if (!mine(s)) return s;
+    if (s.kind === 'easy' || s.kind === 'long') return grown(s, -Math.max(step, Math.round(size(s) * 0.2 / step) * step));
+    const k = s.steps.findIndex(x => x.n > 2); if (k < 0) return s;
+    const x = s.steps[k], cut = run ? (x.d || 0) + (x.d ? 0 : x.t * s.dist / s.dur) : 0, t = (x.t || x.d * (run ? s.dur / s.dist : 0.24)) + (x.r || 0);
+    return { ...s, adj: change, steps: s.steps.map((y, i) => i === k ? { ...y, n: y.n - 1 } : y), ...(run ? { dist: Math.round(s.dist - cut) } : {}), dur: Math.round(s.dur - t) };
+  });
+  if (change !== 'progress') return sessions;
+  const week = sessions.filter(s => s.date >= from && s.date <= to && s.sport === ctx.sport && !s.race && !s.skip && !s.rest);
+  let room = Math.floor((weekLimit(ctx.recent, ctx.sport) - week.reduce((t, s) => t + size(s), 0)) / step + 1e-6) * step;
+  const top = nextLongest(ctx.longest, ctx.sport), long = Math.max(0, ...week.filter(s => s.kind === 'long').map(size)), more = new Map();
+  const open = week.filter(s => mine(s) && (s.kind === 'easy' || s.kind === 'long') && easyStep(s) >= 0);
+  for (let moved = true; moved && room >= step;) {
+    moved = false;
+    for (const s of open) {
+      const was = more.get(s.id) || 0, now = size(s) + was + step, share = size(s) * 0.15 + step;   // spread it: no session grows by more than about 15%
+      if (room < step || was + step > share || now > top || s.kind === 'easy' && long && now > Math.max(size(s), long * 0.8)) continue;
+      more.set(s.id, was + step); room -= step; moved = true;
+    }
+  }
+  return sessions.map(s => more.has(s.id) ? grown(s, more.get(s.id)) : s);
+}
+
 /* Can the long session safely get far enough before race day? Null if so. Otherwise how far it gets, how far it should,
    and what would work: the first later date and the longest shorter race, if any. Units are km or minutes. */
 function longCheck(o) {
@@ -745,7 +804,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
+const api = { weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
