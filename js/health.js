@@ -96,6 +96,17 @@ function adaptSession(s, records, today) {
   return { ...base, sport: alt, title: { bike: 'Easy cycle', swim: 'Easy swim', row: 'Easy row', run: 'Easy run' }[alt] + ' instead', kind: 'easy', dist: 0, dur: t, why: 'Keeps your fitness while the sore area recovers. Any pain-free option works. Stop if it hurts.', steps: [{ t, z: 'xeasy', label: 'Easy, pain-free' }] };
 }
 const adaptPlan = (sessions, records, today) => records.length ? sessions.map(s => adaptSession(s, records, today)) : sessions;
+/* The health log as it stood on a past day: later check-ins and recoveries are undone. */
+const asOf = (records, d) => records.filter(r => r.start <= d).map(r => {
+  const x = { ...r }; if (r.end >= d) { delete x.end; delete x.closed; }
+  if (r.checks) x.checks = r.checks.filter(c => c.date <= d);
+  return x;
+}).filter(r => r.kind !== 'injury' || (r.checks || []).length);
+/* Saved sessions, each with `as`: what the person was, or is, actually offered that day. Used to match activities, never saved. */
+const withOffers = (sessions, records, today) => !records.length ? sessions : sessions.map(s => {
+  const past = s.date < today, as = adaptSession(s, past ? asOf(records, s.date) : records, past ? s.date : today);
+  return as === s ? s : { ...s, as };
+});
 /* Was the person injured or ill on this day? Missed sessions then are not counted against them. */
 const wasOff = (records, date, today) => records.some(r => r.kind !== 'condition' && r.start <= date && date <= (r.end || today));
 
@@ -124,7 +135,7 @@ const lower = s => /^(Achilles|[A-Z][A-Z0-9])/.test(s) ? s : s.charAt(0).toLower
 const nameOf = r => r.name || (r.kind === 'injury' ? (r.side ? r.side + ' ' : '') + lower((AREAS[r.what] || AREAS.body).name) : r.kind === 'illness' ? (r.what === 'body' ? 'Illness' : 'Cold') : (CONDITIONS[r.what] || CONDITIONS.other).name);
 const title = r => { const n = nameOf(r); return n.charAt(0).toUpperCase() + n.slice(1); };
 
-const api = { AREAS, NATURES, ILLNESS, CONDITIONS, isActive, lastCheck, injuryLevel, levels, hrUnreliable, adaptSession, adaptPlan, wasOff, guidance, title, lower };
+const api = { AREAS, NATURES, ILLNESS, CONDITIONS, isActive, lastCheck, injuryLevel, levels, hrUnreliable, adaptSession, adaptPlan, withOffers, wasOff, guidance, title, lower };
 root.Health = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
