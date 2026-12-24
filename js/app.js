@@ -493,14 +493,15 @@ function easeSeam(sessions, kept) {
     return { ...s, title: row ? 'UT2 steady row' : 'Easy run', kind: 'easy', why: 'Kept easy because you have just done a demanding session.', steps: [row ? { t: dur, z: 'ut2', label: 'Steady, able to chat' } : { d, z: 'easy', label: 'Easy, able to chat' }], ...(row ? {} : { dist: d }), dur };
   });
 }
-/* Build a plan from the form's answers. Rebuilding the same goal keeps past weeks and a session already done today. */
+/* Build a plan from the form's answers. A session already done today stays as it was, unless the sport changes.
+   Rebuilding the same goal keeps past weeks too; a new goal starts its own count of weeks. */
 function makePlan(o, p) {
   let { sessions, weeks } = E.buildPlan({ ...o, today: F.t }), kept = [];
-  if (p && p.goal === o.goal) {
-    const s0 = weeks[0].start, doneToday = p.sessions.find(s => s.date === F.t && F.m[s.id]);
+  if (p && E.GOALS[p.goal].sport === E.GOALS[o.goal].sport) {
+    const s0 = weeks[0].start, same = p.goal === o.goal, doneToday = p.sessions.find(s => s.date === F.t && F.m[s.id]);
     if (doneToday) sessions = sessions.filter(s => s.date !== F.t);
-    kept = p.sessions.filter(s => s.date < F.t || s === doneToday);
-    weeks = [...p.weeks.filter(w => w.start < s0), ...weeks].map((w, i) => ({ ...w, n: i + 1 }));
+    kept = p.sessions.filter(s => same && s.date < F.t || s === doneToday);
+    if (same) weeks = [...p.weeks.filter(w => w.start < s0), ...weeks].map((w, i) => ({ ...w, n: i + 1 }));
   }
   return { goal: o.goal, date: o.date, target: o.target, days: o.days, longDay: o.longDay, cross: o.cross, vol: o.vol, style: o.style, created: F.t, sessions: [...kept, ...easeSeam(sessions, kept)], weeks };
 }
@@ -526,7 +527,7 @@ function styleForm() {
 const EXPIRES = 'Newer results count for more. After 120 days a result no longer counts';
 function goalForm() {
   const p = Store.plan && Store.plan.date > F.t ? Store.plan : null, g0 = p ? p.goal : F.plan ? F.plan.goal : 'run10k', days = p ? p.days : [1, 3, 5, 6];
-  show(`<form id="f-goal" novalidate><h2 id="dlg-title">${p ? 'Change or rebuild your plan' : 'Set a goal'}</h2><p class="soft">${p ? 'Past weeks stay in place. The rest is rebuilt from today, so future sessions you moved or skipped will reset.' : 'You can change all of this later.'}</p><div class="fields">
+  show(`<form id="f-goal" novalidate><h2 id="dlg-title">${p ? 'Change or rebuild your plan' : 'Set a goal'}</h2><p class="soft" id="g-keep">You can change all of this later.</p><div class="fields">
     <fieldset class="full"><legend>Goal</legend><div class="chips">${Object.entries(E.GOALS).map(([k, g]) => `<label><input type="radio" id="g-${k}" name="goal" value="${k}" ${k === g0 ? 'checked' : ''}><span>${g.name}</span></label>`).join('')}</div></fieldset>
     ${field('g-date', 'Race or test date', `<input id="g-date" type="date" value="${p ? p.date : ''}" min="${E.addDays(F.t, 7)}" max="${E.addDays(F.t, 371)}">`, '<span id="g-weeks"></span>')}
     <fieldset><legend>Target time</legend>${hmsFields('g', p && p.target, true)}<span class="hint">Optional. Leave blank to train from current fitness.</span></fieldset>
@@ -555,6 +556,7 @@ function goalForm() {
       $('#g-bd').innerHTML = options(run ? RUN_D : ROW_D, run ? '5000' : '2000');
       const f = F.fit[sport]; $('#g-bh').textContent = f ? `Optional. We already have ${effort(sport, f.from)}${f.floor ? ' from training' : ''}.` : 'From the last few months. If you have none, leave it blank and train by effort.';
     }
+    if (p) $('#g-keep').textContent = `${key() === p.goal ? 'Past weeks stay in place. The rest is rebuilt from today' : 'A new goal starts a new plan from today. Your log stays as it is'}, ${key() === p.goal ? 'so' : 'but'} future sessions you moved or skipped will reset.`;
     const o = read(), w = o.date ? Math.floor(E.diffDays(F.t, o.date) / 7) : null;
     $('#g-weeks').textContent = w === null ? `${g.weeks} weeks is ideal: around ${date(E.addDays(F.t, g.weeks * 7))}` : `${w} weeks away. ${g.weeks} is ideal.`;
     $('#g-check').innerHTML = w > 0 ? [...E.setupNotes(o.goal, w, o.vol), E.goalCheck(o.goal, o.target, o.look, w)].filter(Boolean).map(noteHtml).join('') : '';
