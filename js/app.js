@@ -155,7 +155,7 @@ const openWeeks = new Set();
 function viewHome() {
   const { plan, acts } = F;
   if (!plan && !acts.length) return Store.status === 'Connecting' && performance.now() < 8000 ? `<div class="wrap home solo"><div class="card now" aria-busy="true"><p class="soft">Loading your training</p></div></div>` : welcome();
-  const main = `${todayCard()}${healthStrip()}${weekCard()}`;
+  const main = `${todayCard()}${healthStrip()}${Tour.checklist()}${weekCard()}`;
   if (!plan) return `<div class="wrap home solo"><div class="stack">${main}<section class="card"><h2>Recent</h2><ul class="list">${acts.slice(0, 5).map(actItem).join('')}</ul></section></div></div>`;
   return `<div class="wrap home"><div class="stack">${main}</div><div class="stack side" id="plan">${planCard()}${estimateCard()}</div><div class="stack lower">${weeksCard()}</div></div>`;
 }
@@ -965,7 +965,7 @@ let wasW = innerWidth; addEventListener('resize', () => { if (innerWidth !== was
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { Store.refresh(); if (!dlg.open || F.t !== today()) render(); } });
 
 /* ---------- start ---------- */
-Tour.init({ show, render, icon, esc, today, sample: sampleData, goal: goalForm });
+Tour.init({ show, render, icon, esc, today, day, toast, facts: () => F, sample: sampleData, goal: goalForm });
 function start(saved) {
   Store.init(render); render(); receive();
   if (saved && saved.form) {                                               // the page was updated while a form was open: put it back

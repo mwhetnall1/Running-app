@@ -1,4 +1,4 @@
-/* First-time tour: the choice of sport, five steps on sample data, and the record of what was seen.
+/* First-time tour and setup checklist: the choice of sport, five steps on sample data, three things to set up, and the record of what was seen.
    The page redraws whenever data changes, so each step looks its element up again after every redraw. */
 (function () {
 'use strict';
@@ -12,7 +12,7 @@ const STEPS = [
 ];
 let app, box, open = false, step = 0, sport = 'run', own = {}, opener = '', refocus = '', seeking = false, pushed = false, todo = null;
 
-/* ---------- the saved record: {version, tour: 'finished' or 'skipped'} ---------- */
+/* ---------- the saved record: {version, tour: 'finished' or 'skipped', checklist: 'open', 'done', 'dismissed' or 'before'} ---------- */
 /* Has the person's saved data arrived? Until then an empty log may only mean a slow connection. */
 const loaded = () => !Store.hosted || !/^(Connecting|Offline)/.test(Store.status);
 function keep(patch) { todo = { ...todo, ...patch }; flush(); }
@@ -20,6 +20,37 @@ function flush() {                                                         // wr
   if (!todo || Store.isSample || !loaded()) return;
   const patch = todo; todo = null; Store.refresh();
   Store.set('tour', { ...Store.all().tour, ...patch, version: VERSION });
+}
+
+/* ---------- setup checklist, on Home with real data only ---------- */
+/* Ticks come from the log and plan, never from clicks. The first planned session does not also count as recent training. */
+function ticks() {
+  const f = app.facts(), logged = Object.keys(f.m).length > 0;
+  return { goal: !!f.plan, recent: f.acts.length > (logged ? 1 : 0), session: logged };
+}
+const both = () => { const f = app.facts(); return !!f.plan && f.acts.length > 0; };
+/* What the record should say now. Someone with a plan and activities on first sight had them before this feature existed. */
+function listState() {
+  const was = (Store.all().tour || {}).checklist;
+  return !was ? (both() ? 'before' : 'open') : was === 'open' && Object.values(ticks()).every(Boolean) ? 'done' : was;
+}
+function settle() {                                                        // only once the saved record is certain to have arrived, so an old one is never overwritten
+  if (Store.isSample || todo || Store.hosted && !/^(Synced|Syncing|Waiting)/.test(Store.status)) return;
+  const now = listState(); if (now !== (Store.all().tour || {}).checklist) keep({ checklist: now });
+}
+function checklist() {
+  if (Store.isSample || !loaded() || listState() !== 'open') return '';
+  const f = app.facts(), on = ticks(), open = f.plan ? f.plan.sessions.filter(s => !f.m[s.id] && !s.skip && !s.rest) : [];
+  const due = open.find(s => s.date === f.t) || open.filter(s => s.date < f.t).pop(), next = open.find(s => s.date > f.t);
+  const row = (done, name, act, extra) => `<li class="${done ? 'did' : ''}"><span class="box">${done ? app.icon('check', 1) : ''}</span>${done || !act ? `<span class="nm">${name}${done ? '<span class="vh">, done</span>' : ''}${done ? '' : extra}</span>` : `<button class="nm" ${act}><span>${name}</span>${extra ? '' : app.icon('next', 1)}</button>${extra}`}</li>`;
+  return `<section class="card setup" aria-labelledby="setup-t"><div class="head"><h2 id="setup-t">Get set up</h2><span class="soft">${Object.values(on).filter(Boolean).length} of 3</span><button class="link" data-tour="hide" aria-label="Dismiss Get set up">Dismiss</button></div><ul>
+    ${row(on.goal, 'Set a goal', 'data-act="goal"', '')}
+    ${row(on.recent, 'Add your recent training', 'data-act="import"', '<button class="link" data-act="log">Log by hand</button>')}
+    ${row(on.session, `Log your first planned session${due || !next || on.session ? '' : `<small>Next is ${app.esc(next.title)}, ${app.day(next.date)}</small>`}`, f.plan ? due ? `data-logsession="${app.esc(due.id)}"` : 'data-act="log"' : '', f.plan ? '' : '<small>Set a goal first</small>')}</ul></section>`;
+}
+function hide() {
+  keep({ checklist: 'dismissed' }); focusOn('#view h1');
+  app.toast('Checklist dismissed', () => keep({ checklist: 'open' }));
 }
 
 /* ---------- running or rowing? ---------- */
@@ -62,6 +93,7 @@ function leave(result) {
   scrollTo(0, 0); focusOn(opener === 'profile' ? '#profile-btn' : '[data-act=tour]');
 }
 const DONE = {
+  hide,
   skip: () => leave(STEPS[step] ? 'skipped' : 'finished'),
   home: () => leave('finished'),
   goal: () => { leave('finished'); refocus = ''; app.goal(); },
@@ -121,7 +153,7 @@ function rendered() {
   if (seeking) return;
   if (open && !Store.isSample) { pushed = false; close(); }                // something else ended the sample, such as an #add= link
   if (open) { if (STEPS[step] && !target()) go(step + 1, 1); else place(true); return; }
-  flush();
+  flush(); settle();
   if (refocus && document.activeElement === document.body) focusOn(refocus);   // a redraw replaced the button that had focus
 }
 
@@ -143,5 +175,5 @@ function init(hooks) {
   addEventListener('resize', () => { if (open) place(true); });
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { refocus = ''; }, true);
 }
-window.Tour = { init, rendered, loaded, ask, get page() { return open && Store.isSample ? (STEPS[step] || STEPS[0]).page : null; } };
+window.Tour = { init, rendered, loaded, ask, checklist, get page() { return open && Store.isSample ? (STEPS[step] || STEPS[0]).page : null; } };
 })();
