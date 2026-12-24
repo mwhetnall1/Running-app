@@ -45,6 +45,10 @@ function facts() {
   const fit = { run: E.estimateFitness(acts, profile, 'run', t), row: E.estimateFitness(acts, profile, 'row', t) };
   const weekKm = E.weeklyVolume(acts, 'run', t, 6);
   const slots = saved ? H.withOffers(saved.sessions, health, t) : [], m = E.matchPlan(slots, acts);   // slots: saved sessions with what the health log offered instead
+  if (plan) {                                                              // an injury logged later must not rename what is already done
+    const slot = new Map(slots.map(s => [s.id, s]));
+    plan.sessions = plan.sessions.map(s => m[s.id] ? { ...sportWords(E.doneAs(slot.get(s.id), m[s.id])), as: undefined, was: undefined } : s);
+  }
   F = { t, acts, profile, hp, health, plan, fit, weekKm, slots, m };
 }
 

@@ -54,5 +54,7 @@ test('another sport counts only when offered for an injury, that day and afterwa
   const healed = { ...knee, end: '2026-06-08', closed: true, checks: [...knee.checks, { date: '2026-06-07', during: 0, morning: 0 }] };
   assert.ok(m([healed], '2026-06-10', a));                                 // still done once recovered
   assert.ok(m([], '2026-06-10', { ...a, planId: s.id, planAlt: true }));   // and if the health entry is deleted
+  const slot = H.withOffers([s], [knee], T)[0];                            // a session done before the injury keeps its own name
+  assert.equal(E.doneAs(slot, act(s, { rpe: 7, type: 'workout' })).title, s.title); assert.equal(E.doneAs(slot, a).sport, alt);
   assert.ok(!m([{ ...knee, start: '2026-06-04', checks: [{ date: '2026-06-04', during: 8, morning: 8 }] }], '2026-06-10', a));
 });

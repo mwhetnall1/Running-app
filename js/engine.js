@@ -541,6 +541,8 @@ function unlike(s, a) {
   return size < (a.rpe && hard && a.type === 'workout' ? 0.4 : 2 / 3) || size > 1.5;   // hard sessions are often logged without warm-up and rests
 }
 const differs = (s, a) => [s, s.as].filter(v => v && !v.rest && v.sport === a.sport).every(v => unlike(v, a));
+/* The version of a completed session the person actually did: as planned, or the one the health log offered. */
+const doneAs = (s, a) => s.as && !s.as.rest && a.sport === s.as.sport && (a.sport !== s.sport || (unlike(s, a) && !unlike(s.as, a))) ? s.as : s;
 /* Pair each logged activity with at most one planned session: explicit link first, then same day and sport unless it clearly differs.
    A link never counts in a sport the session did not offer. */
 function matchPlan(sessions, acts) {
@@ -576,7 +578,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, longestRecent, GOALS, goalCheck, racePaceFor, pickHardDays, styleOf, buildPlan, distinctIds, offers, differs, matchPlan, advice };
+const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, longestRecent, GOALS, goalCheck, racePaceFor, pickHardDays, styleOf, buildPlan, distinctIds, offers, differs, doneAs, matchPlan, advice };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
