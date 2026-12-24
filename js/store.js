@@ -4,13 +4,31 @@
      Edits queue in `pending` until the database confirms them, so nothing is lost offline. */
 (function () {
 'use strict';
-const KEY = 'lane-one-v1', hosted = !!(window.claude && window.claude.use);
+const KEY = 'lane-one-v1', LOST = KEY + '-unreadable', hosted = !!(window.claude && window.claude.use);
 let docs = {}, pending = {}, col = null, live = false, busy = false, sample = null, notify = () => {};
 let uid = null, soon = 0, status = hosted ? 'Connecting' : 'Saved in this browser';
 
 function read() {
-  try { const x = JSON.parse(localStorage.getItem(KEY)); if (x) { docs = x.docs || {}; pending = x.pending || {}; uid = x.uid || null; } } catch (e) { /* storage blocked: memory only */ }
+  let raw = null; try { raw = localStorage.getItem(KEY); } catch (e) { return; }   // storage blocked: memory only
+  if (!raw) return;
+  try {
+    const x = JSON.parse(raw); if (!plain(x) || !plain(x.docs)) throw 0;
+    docs = x.docs; pending = plain(x.pending) ? x.pending : {}; uid = x.uid || null;
+  } catch (e) {                                                            // damaged: set it aside, so the next save cannot write over it
+    try { localStorage.removeItem(KEY); localStorage.setItem(LOST, raw); } catch (e2) { try { localStorage.setItem(KEY, raw); } catch (e3) { /* nothing more to do */ } }
+  }
 }
+const plain = x => !!x && typeof x === 'object' && !Array.isArray(x);
+/* Records that are damaged stay saved but are kept away from the app until the person removes them. Each is judged once. */
+const judged = new WeakMap();
+function why(id) {
+  const x = docs[id]; if (!plain(x)) return Checks.doc(id, x);
+  let w = judged.get(x); if (!w || w.id !== id) judged.set(x, w = { id, text: Checks.doc(id, x) });
+  return w.text;
+}
+const usable = id => !!sample || Checks.known(id) && !why(id);
+const good = id => { const d = sample || docs; return id in d && usable(id) ? d[id] : null; };
+const list = start => { const d = sample || docs; return Object.keys(d).filter(k => k.startsWith(start) && usable(k)).map(k => d[k]); };
 function write() {
   try { localStorage.setItem(KEY, JSON.stringify({ docs, pending, uid })); }
   catch (e) { if (!hosted) setStatus('Not saved: this browser is blocking storage'); }
@@ -79,18 +97,23 @@ window.Store = {
   },
   set, setMany,
   refresh() { if (!hosted) read(); },
-  get profile() { return (sample || docs).profile || {}; },
-  get plan() { return (sample || docs).plan || null; },
+  get profile() { return good('profile') || {}; },
+  get plan() { return good('plan'); },
   get acts() {
-    const d = sample || docs;
-    return Object.keys(d).filter(k => k.startsWith('a-')).map(k => d[k]).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0));
+    return list('a-').sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0));
   },
-  get health() { const d = sample || docs; return Object.keys(d).filter(k => k.startsWith('h-')).map(k => d[k]); },
+  get health() { return list('h-'); },
   get status() { return sample ? 'Sample data: nothing is saved' : status; },
   get isSample() { return !!sample; },
   hosted,
   loadSample(d) { sample = d; notify(); },
   endSample() { sample = null; notify(); },
-  all() { return { ...(sample || docs) }; }
+  all() { const d = sample || docs; return Object.fromEntries(Object.keys(d).filter(usable).map(k => [k, d[k]])); },
+  /* As saved, damaged or not: what a restore has to put back if it is undone. */
+  raw(id) { return id in docs ? docs[id] : null; },
+  /* Damaged records of the person's own, as [{id, why}]. The tour record mends itself. */
+  get damaged() { return Object.keys(docs).filter(k => k !== 'tour' && Checks.known(k) && why(k)).map(id => ({ id, why: why(id) })); },
+  get lost() { try { return localStorage.getItem(LOST); } catch (e) { return null; } },
+  dropLost() { try { localStorage.removeItem(LOST); } catch (e) { /* storage blocked */ } notify(); }
 };
 })();
