@@ -3,7 +3,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const E = require('../js/engine.js');
 const T = '2026-12-24', ago = n => E.addDays(T, -n), KM = 42195;
-const run = (n, dist, dur, type = 'race') => ({ sport: 'run', date: ago(n), dist, dur, type });
+const run = (n, dist, dur, type = 'race') => ({ sport: 'run', date: ago(n), dist, dur, type, ...(type === 'workout' ? { rpe: 9 } : {}) });   // a nearly all-out workout sets a floor
 const look = (acts, o = {}) => E.outlook({ acts, today: T, ...o });
 const five = (acts, o) => look(acts, o).predict('run', 5000).now;
 const near = (a, b, tol, m) => assert.ok(Math.abs(a - b) <= tol, `${m || ''} got ${a}, expected ${b} +/- ${tol}`);
@@ -31,8 +31,8 @@ test('estimate, marathon zone, race pace and race day agree when there is no tar
 });
 test('the verdict never contradicts the estimate or its range', () => {
   const rows = [{ sport: 'row', date: ago(9), dist: 2000, dur: 430, type: 'test' }];
-  for (const goal of Object.keys(E.GOALS)) for (const type of ['race', 'easy']) for (const entered of [0, 30, 90]) for (const wk of [0, 1, 4, 16]) {
-    const g = E.GOALS[goal], l = look([run(9, 5000, 1300, type), ...rows.map(r => ({ ...r, type }))], { entered }), p = l.predict(g.sport, g.dist);
+  for (const goal of Object.keys(E.GOALS)) for (const type of ['race', 'workout']) for (const entered of [0, 30, 90]) for (const wk of [0, 1, 4, 16]) {
+    const g = E.GOALS[goal], l = look([run(9, 5000, 1300, type), ...rows.map(r => ({ ...r, type, rpe: 9 }))], { entered }), p = l.predict(g.sport, g.dist);
     for (let k = 0.8; k < 1.1; k += 0.004) {
       const t = p.now * k, c = E.goalCheck(goal, t, l, wk), id = `${goal} ${k} ${wk}: ${c.text}`;
       if (t >= p.now) assert.match(c.text, /already/, id);
@@ -40,14 +40,14 @@ test('the verdict never contradicts the estimate or its range', () => {
       if (t >= p.lo) assert.notEqual(c.level, 'bad', id);
       if (/inside/.test(c.text)) assert.ok(t >= p.lo, id);
       if (/faster than your likely/.test(c.text)) assert.ok(t < p.lo, id);
-      if (type === 'easy') assert.notEqual(c.level, 'bad', id);
+      if (type === 'workout') assert.notEqual(c.level, 'bad', id);
     }
   }
   assert.equal(E.goalCheck('marathon', null, look([run(9, 5000, 1300)]), 10), null);
 });
 test('5K of 20:00 in August and 25:00 last week does not predict 20:00', () => {
-  for (const day of ['2026-08-01', '2026-08-20', '2026-08-31']) for (const type of ['race', 'easy'])
-    assert.ok(five([{ sport: 'run', date: day, dist: 5000, dur: 1200, type }, run(7, 5000, 1500)]) > 1480, day + type);
+  for (const day of ['2026-08-01', '2026-08-20', '2026-08-31']) for (const type of ['race', 'workout'])
+    assert.ok(five([{ sport: 'run', date: day, dist: 5000, dur: 1200, type, rpe: 9 }, run(7, 5000, 1500)]) > 1480, day + type);
 });
 test('a slower race lowers the estimate a little more each day', () => {
   const at = d => E.outlook({ acts: [run(100, 5000, 1200), run(60, 5000, 1260)], today: ago(d) }).predict('run', 5000).now;
@@ -64,8 +64,8 @@ test('a newer, faster result counts in full, and easy runs never pull the estima
   near(five([run(60, 5000, 1200), ...weeks(6, 50)]), 1200, 0.5);
 });
 test('no result leaves with a jump: a race or training best fades to what is left', () => {
-  for (const type of ['race', 'easy']) {
-    const base = [{ sport: 'run', date: '2026-08-01', dist: 5000, dur: 1200, type }, ...Array.from({ length: 200 }, (_, i) => ({ sport: 'run', date: E.addDays('2026-07-20', i), dist: 8000, dur: 2560, type: 'easy' }))];
+  for (const type of ['race', 'workout']) {
+    const base = [{ sport: 'run', date: '2026-08-01', dist: 5000, dur: 1200, type, rpe: 9 }, ...Array.from({ length: 200 }, (_, i) => ({ sport: 'run', date: E.addDays('2026-07-20', i), dist: 8000, dur: 2560, type: 'workout', rpe: 9 }))];
     let last = null;                                                     // 20:00 to about 26:00 over 30 days is 12 s a day on average, a little more at the end
     for (let d = E.addDays('2026-08-01', 1); d < '2026-12-20'; d = E.addDays(d, 1)) {
       const v = E.outlook({ acts: base.filter(a => a.date <= d), today: d }).predict('run', 5000).now;

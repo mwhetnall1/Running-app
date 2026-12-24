@@ -26,12 +26,21 @@ test('load is 100 for an hour at threshold, by heart rate or RPE', () => {
   const p = { maxHr: 190, restHr: 50 };
   near(E.load({ dur: 3600, hr: 169 }, p), 100, 0.5); near(E.load({ dur: 3600, rpe: 7 }, p), 100, 0.01);
 });
-test('fitness uses the best effort and flags training-only estimates', () => {
-  const t = '2026-06-01', easy = { sport: 'run', date: '2026-05-20', dist: 8000, dur: 2800, type: 'easy' };
-  assert.equal(E.estimateFitness([easy], {}, 'run', t).floor, true);
-  const f = E.estimateFitness([easy, { sport: 'run', date: '2026-05-25', dist: 5000, dur: 1197, type: 'race' }], {}, 'run', t);
+test('only races, time trials and nearly all-out workouts estimate fitness', () => {
+  const t = '2026-06-01', a = (type, rpe, x) => ({ sport: 'run', date: '2026-05-20', dist: 3000, dur: 1500, type, rpe, ...x });
+  for (const x of [a('easy', 3), a('long', 4), a('easy'), a('workout', 7), a('workout', 9, { planId: 'p' }), { ...a('easy', 3), sport: 'row', dist: 4000, dur: 1200 }]) assert.equal(E.estimateFitness([x], {}, x.sport, t), null, JSON.stringify(x));
+  assert.equal(E.estimateFitness([a('workout', 9)], {}, 'run', t).floor, true);
+  const f = E.estimateFitness([a('easy', 3, { dur: 700 }), { sport: 'run', date: '2026-05-25', dist: 5000, dur: 1197, type: 'race' }], {}, 'run', t);
   near(f.value, 50, 0.2); assert.equal(f.floor, false);
+  assert.equal(E.estimateFitness([], { bench: { run: { dist: 5000, dur: 1197, date: '2026-05-20' } } }, 'run', t).floor, false);
   assert.equal(E.estimateFitness([], {}, 'run', t), null);
+});
+test('easy pace comes from the person\'s own easy sessions', () => {
+  const t = '2026-06-01', a = (dur, x) => ({ sport: 'run', date: '2026-05-20', dist: 3000, dur, type: 'easy', rpe: 3, ...x });
+  near(E.usualEasy([a(1500)], 'run', t), 500, 1e-9); near(E.usualEasy([a(1500), a(1560), a(900, { rpe: 9 }), a(900, { type: 'race' })], 'run', t), 510, 1e-9);
+  near(E.usualEasy([{ ...a(1200), sport: 'row', dist: 4000 }], 'row', t), 150, 1e-9);
+  assert.equal(E.usualEasy([], 'run', t), null); assert.equal(E.usualEasy([a(1500, { date: '2026-01-01' })], 'run', t), null);
+  const p = E.runPaces(E.sizingFit(null, 500, 'run'), 10).easy; assert.ok(p[0] > 500 && p[1] < 500, 'sizing brackets the easy pace');
 });
 
 /* Every goal x day pattern x start volume x length must obey the training rules. */
@@ -47,7 +56,7 @@ test('all generated plans obey the safety rules', () => {
     assert.equal(race.length, 1); assert.equal(race[0].date, date);
     const seen = new Set();
     const amount = s => run ? s.dist / 1000 : s.dur / 60;
-    const start = Math.max(longest, Math.max(vol, (run ? 3 : 25) * days.length) / days.length);
+    const start = Math.max(longest || vol / days.length, run ? 3 : 25);
     const hist = [{ date: today, x: start }];
     for (const s of plan.sessions) {
       assert.ok(s.date >= today && s.date <= date, id);
@@ -56,9 +65,11 @@ test('all generated plans obey the safety rules', () => {
       assert.ok(s.dur >= 0 && Number.isFinite(s.dur) && s.steps.every(x => (x.d || x.t) > 0), id + JSON.stringify(s));
       const left = E.diffDays(s.date, date);
       if (!s.race && left <= 2) assert.equal(s.kind, 'easy', id);
-      if (s.kind === 'long') {
+      if (!s.race && s.sport === g.sport) {                              // every session, hard ones too, keeps to the rule the warnings use
         const prev = Math.max(...hist.filter(h => E.diffDays(h.date, s.date) <= 30).map(h => h.x), 0);
-        if (prev) assert.ok(amount(s) <= Math.max(prev * (run ? 1.1 : 1.15), run ? 3 : 25) + 0.01, `long jump ${prev}->${amount(s)} ${id}`);
+        if (prev) assert.ok(amount(s) <= E.nextLongest(prev, g.sport) + 0.01, `jump ${prev}->${amount(s)} ${s.title} ${s.date} ${id}`);
+      }
+      if (s.kind === 'long') {
         if (run) assert.ok(amount(s) <= g.long + 0.01, id);
         assert.ok(left > 6, id); hist.push({ date: s.date, x: amount(s) });
       }
@@ -96,4 +107,64 @@ test('goal check and matching', () => {
   const s = [{ id: 'a', date: '2026-01-01', sport: 'run' }, { id: 'b', date: '2026-01-02', sport: 'run' }];
   const m = E.matchPlan(s, [{ id: 1, date: '2026-01-02', sport: 'run', dur: 5, planId: 'a' }, { id: 2, date: '2026-01-02', sport: 'run', dur: 5 }]);
   assert.equal(m.a.id, 1); assert.equal(m.b.id, 2);
+});
+
+/* A beginner: four days a week, ten weeks out. */
+const T = '2026-06-22', plan = x => ({ goal: 'run10k', date: E.addDays(T, 76), days: [1, 3, 5, 6], longDay: 6, vol: 3, longest: 3, today: T, ...x });
+const longs = p => p.weeks.filter(w => w.phase !== 'taper' && w.phase !== 'race').map(w => { const s = p.sessions.find(s => s.wk === w.n && s.kind === 'long'); return s.dist / 1000 || s.dur / 60; });
+test('short long sessions grow every full week, with lighter weeks and the taper kept', () => {
+  assert.deepEqual(longs(E.buildPlan(plan())), [3.5, 4, 4.5, 3.5, 5, 5.5, 6, 4.5, 6.5]);
+  assert.deepEqual(longs(E.buildPlan(plan({ vol: 0, longest: 0 }))).slice(0, 5), [3, 3.5, 4, 3, 4.5]);
+  assert.deepEqual(longs(E.buildPlan(plan({ goal: 'row2k', vol: 30, longest: 15 }))).slice(0, 5), [25, 30, 35, 25, 40]);
+  for (const goal of Object.keys(E.GOALS)) for (const days of [[1, 6], [1, 3, 6], [1, 3, 5, 6], [0, 1, 2, 3, 4, 5, 6]]) for (const k of [0, 0.5, 1]) {
+    const run = E.GOALS[goal].sport === 'run', longest = k * (run ? 4 : 30), p = E.buildPlan(plan({ goal, days, longest, vol: longest * 1.5 })), l = longs(p);
+    for (let i = 1; i < 3; i++) assert.ok(l[i] > l[i - 1] || l[i] >= (run ? 5 : 35), `${goal} ${days} ${longest}: ${l}`);
+    assert.ok(l[3] < l[2] && l[4] > l[2] - 0.01, `${goal} ${days} ${longest}: ${l}`);
+  }
+});
+test('the weekly-volume limit does not cut a short long session below what was already done', () => {
+  assert.ok(longs(E.buildPlan(plan({ vol: 12, longest: 5 })))[0] >= 5);
+});
+test('a goal the long session cannot safely reach is reported, with what would work', () => {
+  const half = plan({ goal: 'half', date: E.addDays(T, 97) }), c = E.longCheck(half);
+  assert.deepEqual([c.peak, c.need, c.shorter], [7.5, 14, 'run10k']); assert.ok(c.later > half.date);
+  assert.equal(E.longCheck({ ...half, date: c.later }), null); assert.equal(E.longCheck({ ...half, goal: c.shorter }), null);
+  assert.equal(E.longCheck(plan({ goal: 'run5k' })), null);
+  assert.equal(E.longCheck(plan({ goal: 'marathon', date: E.addDays(T, 118), vol: 40, longest: 16, fit: 45, days: [1, 2, 4, 5, 6] })), null);
+  assert.equal(E.longCheck(plan({ date: E.addDays(T, 3) })), null);      // buildPlan explains this one
+  assert.ok(E.longCheck(plan({ goal: 'row5k', vol: 0, longest: 0, date: E.addDays(T, 21) })).later);
+});
+test('a followed plan never warns against itself; one that was not followed does', () => {
+  const warn = (p, acts, today) => E.advice({ plan: p, acts, profile: {}, today }).filter(n => /big jump/.test(n.text));
+  const before = { id: 'b', sport: 'run', date: E.addDays(T, -1), dist: 3000, dur: 1500, type: 'easy', rpe: 3 };
+  for (const goal of ['run5k', 'run10k', 'half', 'marathon']) for (const style of ['balanced', 'polarised', 'threshold']) for (const days of [[1, 6], [1, 3, 6], [1, 3, 5, 6], [0, 1, 2, 4, 5, 6]]) {
+    const o = plan({ goal, style, days }), p = { ...E.buildPlan(o), goal };
+    for (let i = 0; i < 76; i++) {
+      const today = E.addDays(T, i), done = p.sessions.filter(s => s.date < today).map(s => ({ id: s.id, planId: s.id, sport: 'run', date: s.date, dist: s.dist, dur: s.dur, rpe: 3, type: 'easy' }));
+      assert.deepEqual(warn(p, [before, ...done], today), [], `${goal} ${style} ${days} day ${i}`);
+    }
+    if (days.length > 2) assert.ok(warn(p, [{ ...before, date: E.addDays(T, 20) }], E.addDays(T, 35)).length, `${goal} ${style} ${days} not followed`);
+  }
+});
+test('a beginner\'s first hard session is no longer than their long run', () => {
+  for (const goal of Object.keys(E.GOALS)) for (const style of ['balanced', 'polarised', 'threshold']) for (const longest of [0, 1]) {
+    const run = E.GOALS[goal].sport === 'run', p = E.buildPlan(plan({ goal, style, vol: longest * (run ? 3 : 25), longest: longest * (run ? 3 : 25) }));
+    const s = p.sessions.find(s => ['hard', 'threshold', 'steady'].includes(s.kind)), size = run ? s.dist / 1000 : s.dur / 60;
+    assert.ok(size <= (run ? 4 : 35), `${goal} ${style}: ${s.title} ${size}`); assert.ok(s.steps[1].n >= 2 && s.steps[0].z === (run ? 'easy' : 'ut2'));
+  }
+});
+test('an unlikely target offers a realistic and an ambitious time that hold up when used', () => {
+  const day = '2026-06-01', look = (sport, dist, dur) => E.outlook({ acts: [{ sport, date: day, dist, dur, type: 'race' }], today: day, entered: 30 });
+  const row = E.goalCheck('row2k', 450, look('row', 2000, 520), 11);
+  assert.equal(row.level, 'bad'); near(row.options.realistic, 507.3, 0.2); near(row.options.ambitious, 495.8, 0.2);
+  for (const goal of Object.keys(E.GOALS)) for (const weeks of [1, 3, 11, 18]) for (const l of E.GOALS[goal].sport === 'run' ? [look('run', 5000, 1920), look('run', 5000, 1197)] : [look('row', 2000, 520), look('row', 2000, 400)]) {
+    const last = t => E.goalCheck(goal, t, l, weeks), o = last(E.GOALS[goal].dist * 0.13).options;
+    assert.match(last(o.realistic).text, /^Realistic|already/); assert.match(last(o.ambitious).text, /^Ambitious|^Realistic/); assert.ok(o.ambitious <= o.realistic);
+  }
+  assert.equal(E.goalCheck('run5k', 1180, look('run', 5000, 1197), 10).options, undefined);
+});
+test('only plans stuck on a flat, short long session are offered a rebuild', () => {
+  const p = { goal: 'run10k', ...E.buildPlan(plan()) }, flat = { ...p, sessions: p.sessions.map(s => s.kind === 'long' ? { ...s, dist: 3000 } : s) };
+  assert.equal(E.stuckLong(flat, T), 3); assert.equal(E.stuckLong(flat, p.sessions[p.sessions.length - 1].date), 0);
+  for (const goal of Object.keys(E.GOALS)) for (const k of [0, 1, 4]) { const run = E.GOALS[goal].sport === 'run', q = { goal, ...E.buildPlan(plan({ goal, vol: k * (run ? 10 : 60), longest: k * (run ? 4 : 20) })) }; for (let i = 0; i < 60; i += 7) assert.equal(E.stuckLong(q, E.addDays(T, i)), 0, `${goal} ${k} ${i}`); }
 });

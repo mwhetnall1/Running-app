@@ -6,7 +6,7 @@
 'use strict';
 const KEY = 'lane-one-v1', LOST = KEY + '-unreadable', hosted = !!(window.claude && window.claude.use);
 let docs = {}, pending = {}, col = null, live = false, busy = false, sample = null, notify = () => {};
-let uid = null, soon = 0, status = hosted ? 'Connecting' : 'Saved in this browser';
+let uid = null, soon = 0, kept = false, status = hosted ? 'Connecting' : 'Saved in this browser';
 
 function read() {
   let raw = null; try { raw = localStorage.getItem(KEY); } catch (e) { return; }   // storage blocked: memory only
@@ -55,6 +55,7 @@ async function flush() {
     setStatus('Syncing');
     try {
       if (data === null) await col.doc(id).delete(); else await col.doc(id).set(data);
+      kept = true;
       if (pending[id] === data) delete pending[id];
       write();
     } catch (e) {
@@ -73,7 +74,7 @@ async function connect() {
     const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
     const id = db && user && await user.id();
     if (!id) return setStatus('Saved in this browser only');
-    if (uid && uid !== id) { docs = {}; pending = {}; notify(); }           // another person used this browser: never mix two people's records
+    if (uid && uid !== id) { docs = {}; pending = {}; kept = false; notify(); }           // another person used this browser: never mix two people's records
     uid = id; write();
     col = db.collection('data/users/' + id);
     const slow = setTimeout(() => { if (!live) setStatus('Offline: showing the copy in this browser'); }, 10000);
@@ -83,7 +84,7 @@ async function connect() {
       const next = {};
       snap.docs.forEach(d => { next[d.id] = d.data(); });
       for (const k in pending) { if (pending[k] === null) delete next[k]; else next[k] = pending[k]; }
-      docs = next; live = true; write();
+      docs = next; live = true; if (snap.docs.length) kept = true; write();
       if (Object.keys(pending).length) flush(); else setStatus('Synced');
       clearTimeout(soon); soon = setTimeout(notify, 120);                 // a big import confirms hundreds of writes; redraw once
     }, () => { clearTimeout(slow); live = false; setStatus('Saved in this browser only'); });
@@ -104,6 +105,12 @@ window.Store = {
   },
   get health() { return list('h-'); },
   get status() { return sample ? 'Sample data: nothing is saved' : status; },
+  /* Where the records really are: 'account' only once the private database has held some, 'browser' when this is the only copy,
+     'none' if even that is blocked, 'checking' until we know. Being connected is not proof: some visitors can read but not save. */
+  get place() {
+    if (!hosted) return /^Not saved/.test(status) ? 'none' : 'browser';
+    return /^(Saved in this browser only|Storage is full)/.test(status) ? 'browser' : kept ? 'account' : 'checking';
+  },
   get isSample() { return !!sample; },
   hosted,
   loadSample(d) { sample = d; notify(); },
