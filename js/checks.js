@@ -52,6 +52,7 @@ const activity = a => first(
   [() => within(a.dist, 0, FAR) || none(a.dist) && a.sport !== 'run' && a.sport !== 'row', 'its distance is not a sensible number'],
   [() => maybe(a.hr, 20, 260), 'its heart rate is not a sensible number'],
   [() => maybe(a.rpe, 1, 10), 'its effort is not from 1 to 10'],
+  [() => flag(a.review), 'its review mark is wrong'],
   [() => text(a.notes) && text(a.planId), 'its notes or plan link are not text'],
   [() => (none(a.at) || num(a.at)) && (none(a.start) || num(a.start)), 'its start time is wrong'],
   [() => none(a.src) || obj(a.src) && day(a.src.date) && SPORTS.includes(a.src.sport) && within(a.src.dur, 0, LONGEST) && maybe(a.src.dist, 0, FAR) && (none(a.src.start) || num(a.src.start)), 'its original import details are wrong']);

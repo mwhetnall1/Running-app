@@ -256,12 +256,13 @@ function todayCard() {
     return card(`<span class="tick2">${icon('check', 1)}Done</span>${more}`, h(s.race ? `${g.name} complete` : s.title, s.sport) + `<span class="fig">${fig(s.race ? hms(a.dur) : (s.sport === 'run' && fmtDist(a.sport, a.dist)) || mins(a.dur))}</span><div class="keys3">${[[rate(a), a.sport === 'row' ? 'Split' : a.sport === 'run' ? 'Pace' : 'Speed'], [a.sport === 'row' && a.dist ? fmtDist('row', a.dist) : a.sport === 'run' ? hms(a.dur) : '', a.sport === 'row' ? 'Distance' : 'Time'], [a.hr ? a.hr + ' bpm' : '', 'Heart rate']].filter(x => x[0]).map(([v, l]) => `<div class="key"><b>${fig(v)}</b><span>${l}</span></div>`).join('')}</div>${s.race ? '' : then}`, s.race ? '<button class="main" data-act="goal">Set next goal</button>' : `<button data-edit="${esc(a.id)}">Edit</button><button data-act="log">Log another</button>`);
   }
   if (!s || s.skip || s.rest) return card(s && s.skip ? 'Skipped' : '', h('Rest day', 'moon') + `<p style="margin-top:8px">${s && s.rest ? esc(s.why) : s && s.skip ? `You skipped ${esc(H.lower(s.title))}. No need to catch up.` : 'Nothing planned. Recovery is part of the plan.'}</p>${then}`, s && s.skip ? `<button data-session="${esc(s.id)}">Restore session</button><button data-act="log">Log activity</button>` : '<button data-act="log">Log activity</button>');
+  const other = '<button class="link else" data-act="log">Log something else</button>';
   const x = s.kind === 'easy' ? s.steps[0] : coreStep(s), k = aim(x.z, s.sport, plan.goal), rep = coreStep(s), isRow = s.sport === 'row';
   const keys = [[k.v ? `${k.v} ${k.u}` : k.word || k.feel, k.feel && !k.v ? 'How it should feel' : isRow ? 'Target split' : 'Target pace'], [k.usual, `Your usual easy ${isRow ? 'split' : 'pace'}`], [k.rate && k.rate + ' spm', 'Stroke rate'], [k.hr && k.hr + ' bpm', 'Heart rate'], [!k.v || (!k.hr && !isRow) ? k.rpe && k.rpe + ' of 10' : '', 'Effort']].filter(v => v[0]);
   const keyHtml = l => `<div class="keys3">${l.map(([v, t]) => `<div class="key"><b>${/\d/.test(v) ? fig(v) : esc(v)}</b><span>${t}</span></div>`).join('')}</div>`;
-  if (s.race) return card(`${tag(s)}`, h(g.name + ' day', 'flag') + `<span class="fig">${plan.target ? goalTime(g, plan.target) : fig(fmtDist(g.sport, g.dist))}</span>${keyHtml([[plan.target ? fmtDist(g.sport, g.dist) : '', 'Distance'], ...keys].filter(v => v[0]))}<p class="set">${esc(s.why)}</p>`, `<button class="main" data-logsession="${esc(s.id)}">Log result</button>`);
+  if (s.race) return card(`${tag(s)}`, h(g.name + ' day', 'flag') + `<span class="fig">${plan.target ? goalTime(g, plan.target) : fig(fmtDist(g.sport, g.dist))}</span>${keyHtml([[plan.target ? fmtDist(g.sport, g.dist) : '', 'Distance'], ...keys].filter(v => v[0]))}<p class="set">${esc(s.why)}</p>`, `<button class="main" data-logsession="${esc(s.id)}">Log result</button>${other}`);
   const set = rep.n ? `<b>${rep.n} × ${stepAmt(rep, s.sport)}</b> ${esc(H.lower(rep.label))}${rep.r ? `<br><span class="soft">${rep.r < 120 ? rep.r + ' s' : hms(rep.r) + ' min'} easy between</span>` : ''}` : s.steps.length > 1 ? `<b>${stepAmt(rep, s.sport)}</b> ${esc(H.lower(rep.label))}` : esc(s.steps[0].label);
-  return card(`${tag(s)}${more}`, h(s.title, s.sport) + `${s.was ? `<p class="was">${easedFrom(s)}</p>` : ''}<span class="fig">${fig(amount(s).replace('.0 ', ' '))}</span>${keyHtml(keys)}<p class="set">${set}</p>${gloss(s)}`, `<button class="main" data-logsession="${esc(s.id)}">Log</button><button data-session="${esc(s.id)}">Details</button>`);
+  return card(`${tag(s)}${more}`, h(s.title, s.sport) + `${s.was ? `<p class="was">${easedFrom(s)}</p>` : ''}<span class="fig">${fig(amount(s).replace('.0 ', ' '))}</span>${keyHtml(keys)}<p class="set">${set}</p>${gloss(s)}`, `<button class="main" data-logsession="${esc(s.id)}">Log</button><button data-session="${esc(s.id)}">Details</button>${other}`);
 }
 const versus = (g, dur, target) => { const d = Math.abs(dur - target), by = d < 60 ? `${g.sport === 'row' ? d.toFixed(1) : Math.round(d)} s` : goalTime(g, d); return d < (g.sport === 'row' ? 0.05 : 0.5) ? 'Exactly on target' : `${by} ${dur < target ? 'inside' : 'outside'} your target of ${goalTime(g, target)}`; };
 /* What the finished plan came to. Sessions skipped on purpose, or missed while injured or ill, are not held against anyone. */
@@ -407,7 +408,7 @@ function viewLog() {
   const used = Object.keys(SPORTS).filter(k => k === filter || F.acts.some(a => a.sport === k)), any = F.acts.length;
   return `<div class="wrap page"><div class="title"><h1>Log</h1>${any ? '<button class="main" data-act="log">Log activity</button>' : ''}<details class="menu"><summary>More</summary><div><button data-act="strava">Sync from Strava</button><button data-act="import">Import files</button><button data-act="shortcut">Apple Watch Shortcut</button><button data-act="export">Back up</button></div></details></div>
   ${any ? `<div class="find">${used.length > 1 ? `<div class="chips" role="group" aria-label="Sport">${['', ...used].map(s => `<label><input type="radio" name="filter" value="${s}" ${filter === s ? 'checked' : ''}><span>${s ? SPORTS[s] : 'All'}</span></label>`).join('')}</div>` : ''}<input id="search" type="search" placeholder="Search" aria-label="Search titles and notes" value="${esc(search)}"></div>
-  <div id="log-list" class="stack">${logList()}</div>` : `<div class="empty"><h2>No activities yet</h2><p>Log your first session, or bring in your history.</p><div class="row"><button class="main" data-act="log">Log activity</button><button data-act="import">Import files</button><button data-act="strava">Sync from Strava</button></div></div>`}</div>`;
+  ${waiting().length ? `<div class="note"><span>${waiting().length === 1 ? '1 import has' : `${waiting().length} imports have`} not been checked yet, so ${waiting().length === 1 ? 'it does' : 'they do'} not count towards your usual easy pace.</span><button data-act="review">Check types</button></div>` : ''}<div id="log-list" class="stack">${logList()}</div>` : `<div class="empty"><h2>No activities yet</h2><p>Log your first session, or bring in your history.</p><div class="row"><button class="main" data-act="log">Log activity</button><button data-act="import">Import files</button><button data-act="strava">Sync from Strava</button></div></div>`}</div>`;
 }
 
 /* Race predictions for one sport: the likely range for each distance, opening to the middle estimate and the best logged. */
@@ -427,12 +428,8 @@ function viewProgress() {
   const { acts, t, plan } = F;
   if (!acts.length) return `<div class="wrap page"><div class="title"><h1>Progress</h1></div><div class="empty"><h2>Your trends will appear here</h2><p>Log or import a few sessions to see fitness, training time and race predictions.</p><div class="row"><button class="main" data-act="log">Log activity</button><button data-act="import">Import files</button></div></div></div>`;
   const from = E.addDays(t, -28), recent = acts.filter(a => a.date > from && a.date <= t), zone = [0, 0, 0];
-  recent.forEach(a => {
-    // A workout's average effort hides its easy parts, so only part of it counts as hard.
-    const rpe = a.rpe || 4, hard = a.type === 'race' || a.type === 'test' ? 0.7 : a.type === 'workout' ? 0.4 : rpe >= 7 ? 0.8 : 0, mid = !hard && rpe >= 5 ? 0.8 : 0;
-    zone[2] += a.dur * hard; zone[1] += a.dur * mid; zone[0] += a.dur * (1 - hard - mid);
-  });
-  const total = zone.reduce((a, b) => a + b, 0), pct = zone.map(z => Math.round(z / (total || 1) * 100));
+  recent.forEach(a => { const on = sessionOf(a), z = E.intensity(a, on && on.sport === a.sport ? on.kind : ''); z.forEach((x, i) => { zone[i] += a.dur * x; }); });
+  const total = zone.reduce((a, b) => a + b, 0), pct = zone.map(z => Math.round(z / (total || 1) * 100)), bal = E.balance(plan && plan.date >= t ? E.styleOf(plan.style) : 'balanced', pct);
   const S = E.loadSeries(acts, F.hp, t), now = S[S.length - 1], was = S[S.length - 29], fit = Math.round(now.fitness), diff = was ? fit - Math.round(was.fitness) : 0;
   const young = S.length < 42, big = was && Math.abs(diff) >= Math.max(2, was.fitness * 0.05), away = !recent.length, trend = away ? 'Nothing logged lately' : young ? 'Fitness is taking shape' : !big ? 'Fitness is holding steady' : diff > 0 ? 'Fitness is building' : 'Fitness is easing';
   const under = away ? 'Your next session picks the trend back up.' : young ? 'It needs about six weeks of training in your log to settle.' : diff ? `${diff > 0 ? 'Up' : 'Down'} ${Math.abs(diff)} in four weeks` : 'No change in four weeks';
@@ -445,8 +442,8 @@ function viewProgress() {
     ${S.length > 6 ? `<svg class="chart tall" id="c-fit" role="img" aria-label="${trend}. Fitness ${fit}, fatigue ${Math.round(now.fatigue)}, over the last ${Math.min(26, Math.ceil(S.length / 7))} weeks"></svg><div class="keys"><span><i class="ln"></i>Fitness</span><span><i class="ln two"></i>Fatigue</span></div>` : ''}
     <details class="more"><summary>See more</summary><div class="keys3"><div class="key"><b>${fit}</b><span>Fitness</span></div><div class="key"><b>${Math.round(now.fatigue)}</b><span>Fatigue</span></div><div class="key"><b>${whole(now.form)}</b><span>Form</span></div></div><p style="margin-top:12px">Every sport counts. Fitness is your average daily training load over about 42 days, and fatigue is the same over 7 days. A load of 100 is an hour at threshold, the hardest effort you could hold that long.</p><p style="margin-top:8px">Form shows how fresh you are: fitness minus fatigue. It usually drops below zero in hard weeks and rises when you rest or taper. Fitness easing before a race is expected.</p><div id="t-fit"></div></details></section>`}
   <div class="duo">${races.length === 1 ? '<div class="stack">' : ''}<section class="card"><h2>Training time</h2><b class="big">${fig(mins(recent.reduce((n, a) => n + a.dur, 0) / 4))}</b><p class="soft sub">A week, over the last four</p><svg class="chart" id="c-vol" role="img" aria-label="Training hours per week by sport"></svg><div class="keys" id="k-vol"></div><div id="t-vol"></div></section>
-  <section class="card"><h2>How hard you train</h2>${total ? `<b class="big">${pct[0]}%<small>easy</small></b><p class="soft sub">${pct[0] >= 75 ? 'Good balance over four weeks' : 'Aim for about 80% over four weeks'}</p><div class="split" role="img" aria-label="${pct[0]}% easy, ${pct[1]}% moderate, ${pct[2]}% hard">${pct.map((p, i) => p ? `<i style="flex:${p};background:var(--${kc[i]})"></i>` : '').join('')}</div><div class="keys">${kn.map((n, i) => `<span><i style="background:var(--${kc[i]})"></i>${n} ${pct[i]}%</span>`).join('')}</div>
-    <details class="more"><summary>See more</summary><p>${pct[0] >= 75 ? 'Endurance athletes typically keep about 80% easy.' : 'Too much middling effort adds fatigue without much extra gain.'} Estimated from session type and how hard each one felt.</p></details>` : '<p class="soft">Nothing logged in the last four weeks.</p>'}</section>
+  <section class="card"><h2>How hard you train</h2>${total ? `<b class="big">${pct[0]}%<small>easy</small></b><p class="soft sub">${bal.ok ? 'Good balance over four weeks' : pct[0] < 75 ? 'Aim for about 80% over four weeks' : 'Easy enough, but check the rest'}</p><div class="split" role="img" aria-label="${pct[0]}% easy, ${pct[1]}% moderate, ${pct[2]}% hard">${pct.map((p, i) => p ? `<i style="flex:${p};background:var(--${kc[i]})"></i>` : '').join('')}</div><div class="keys">${kn.map((n, i) => `<span><i style="background:var(--${kc[i]})"></i>${n} ${pct[i]}%</span>`).join('')}</div>
+    <details class="more"><summary>See more</summary><p>${bal.text}</p><p style="margin-top:8px">Threshold and steady work counts as moderate, intervals and races as hard. Warm-ups and rests count as easy. Estimated from the session and how hard it felt.</p></details>` : '<p class="soft">Nothing logged in the last four weeks.</p>'}</section>
   ${races.length === 1 ? '</div>' : ''}${races.join('')}</div></div>`;
 }
 
@@ -497,7 +494,7 @@ function tip(text, x, y) {
 const dlg = $('#dlg');
 let openForm = null;                                                       // {name, arg}: lets an update of the page reopen a half-filled form
 function show(html, name, arg) { dlg.oninput = null; dlg.innerHTML = html; openForm = name ? { name, arg } : null; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
-dlg.addEventListener('close', () => { if (dlg.open) return; openForm = null; dlg.innerHTML = ''; });
+dlg.addEventListener('close', () => { if (dlg.open) return; openForm = null; dlg.innerHTML = ''; if (F.t && F.t !== today()) render(); });
 const val = id => { const e = $('#' + id); return e ? e.value.trim() : ''; };
 const n = id => { const v = parseFloat(val(id).replace(',', '.')); return Number.isFinite(v) ? v : 0; };
 const hmsFields = (p, sec, tenths) => { sec = sec || 0; const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = tenths ? Math.round(sec % 60 * 10) / 10 : Math.round(sec % 60); return `<div class="hms">${[['h', 'Hours', h], ['m', 'Minutes', m], ['s', 'Seconds', s]].map(([k, l, v]) => `<label><input id="${p}-${k}" inputmode="decimal" autocomplete="off" value="${sec ? v : ''}"><span>${l}</span></label>`).join('')}</div>`; };
@@ -519,7 +516,7 @@ const fromM = (m, s) => dUnit(s) === 'm' ? Math.round(m) : +(m / (miles() ? MI :
 function logForm(arg) {
   const old = arg && arg.edit && F.acts.find(a => a.id === arg.edit), s = arg && arg.session && F.plan && F.plan.sessions.find(x => x.id === arg.session);
   const pre = arg && arg.pre, a = old || (pre ? { type: 'easy', rpe: 3, ...pre } : s ? { sport: s.sport, date: s.date > F.t ? F.t : s.date, dist: s.test ? s.steps.find(x => x.z === 'max').d : s.sport === 'run' || s.race ? s.dist : 0, type: s.race ? 'race' : s.test ? 'test' : s.kind === 'long' ? 'long' : s.kind === 'easy' ? 'easy' : 'workout', rpe: s.race ? 10 : s.test ? 10 : s.steps.some(x => x.z === 'subthreshold') ? 6 : { easy: 3, long: 4, steady: 6, threshold: 7, hard: 8 }[s.kind] } : { sport: F.acts[0] ? F.acts[0].sport : 'run', date: '', type: 'easy', rpe: 3 });
-  show(`<form id="f-log" novalidate><h2 id="dlg-title">${old ? 'Edit activity' : pre ? 'Check this workout' : s ? 'Log: ' + esc(s.title.toLowerCase()) : 'Log activity'}</h2>${pre ? '<p class="soft">Sent from your iPhone. Some details were missing or had no units, so check them before saving.</p>' : ''}<div class="fields">
+  show(`<form id="f-log" novalidate><h2 id="dlg-title">${old ? 'Edit activity' : pre ? 'Check this workout' : s ? 'Log: ' + esc(H.lower(s.title)) : 'Log activity'}</h2>${pre ? '<p class="soft">Sent from your iPhone. Some details were missing or had no units, so check them before saving.</p>' : ''}<div class="fields">
     <fieldset class="full"><legend>Sport</legend><div class="chips">${Object.keys(SPORTS).map(k => `<label><input type="radio" id="l-sport-${k}" name="sport" value="${k}" ${k === a.sport ? 'checked' : ''}><span>${icon(k)}${SPORTS[k]}</span></label>`).join('')}</div></fieldset>
     ${field('l-date', 'Date', `<input id="l-date" type="date" value="${a.date || F.t}">`)}
     ${field('l-type', 'Type', `<select id="l-type">${options(TYPES, a.type)}</select>`)}
@@ -850,7 +847,7 @@ function mergeNew(list, since, add) {
       if (Object.keys(more).length) add['a-' + same.id] = { ...(add['a-' + same.id] || same), ...more };
       continue;
     }
-    const id = newId(), rec = { id, at: Date.now(), type: a.sport === 'run' && a.dist >= 16000 ? 'long' : 'easy', ...a };
+    const id = newId(), rec = { id, at: Date.now(), type: a.sport === 'run' && a.dist >= 16000 ? 'long' : 'easy', review: true, ...a };
     add['a-' + id] = rec; file(rec); out.count++; out.ids.push(id); if (top && a.hr > top) out.high++;
   }
   return out;
@@ -858,6 +855,28 @@ function mergeNew(list, since, add) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const fastText = n => `${plural(n, 'was', 'were')} left out as impossible, being faster than world-record pace`;
 const highText = n => n ? ` ${plural(n, 'has', 'have')} an average heart rate above your maximum, so check ${n === 1 ? 'it' : 'them'}.` : '';
+/* Imports arrive as Easy or Long and marked for review. Here each gets its real type. Nothing suggested counts until it is saved,
+   and until then an import is left out of the person's usual easy pace. */
+const waiting = () => F.acts.filter(a => a.review);
+function reviewForm(only) {
+  const all = waiting().filter(a => !only || only.includes(a.id)); if (!all.length) return;
+  const known = { ...F.easy }; for (const s of ['run', 'row']) if (!known[s]) { const l = all.filter(a => a.sport === s && a.dist >= 1500).map(a => a.dur / a.dist * (s === 'run' ? 1000 : 500)).sort((x, y) => x - y); if (l.length > 3) known[s] = l[l.length >> 1]; }
+  const guess = new Map(all.map(a => [a.id, E.guessType(a, known[a.sport])])), odd = all.filter(a => guess.get(a.id) !== a.type), rest = all.filter(a => !odd.includes(a)), seen = rest.slice(0, 100);
+  const row = a => { const g = guess.get(a.id), name = a.notes || cap(NOUN[a.sport] || 'session'); return `<li class="rev"><span><b>${esc(name.slice(0, 60))}</b><small>${[date(a.date, DM), actKey(a), rate(a)].filter(Boolean).map(esc).join(', ')}${g !== a.type ? `. Looks like a ${g === 'test' ? 'time trial' : g}` : ''}</small></span><select id="v-${esc(a.id)}" aria-label="Type of ${esc(name.slice(0, 60))}, ${date(a.date)}">${options(TYPES, g)}</select></li>`; };
+  show(`<form id="f-review" novalidate><h2 id="dlg-title">${all.length === 1 ? 'What was this?' : `Check ${all.length} imported activities`}</h2><p class="soft">Races and time trials set your targets, so check those first. Only mark one if the whole activity was all-out.</p>
+    ${odd.length ? `<h3 style="margin-top:20px">Worth a look</h3><ul class="list">${odd.map(row).join('')}</ul>` : ''}${rest.length ? `<details class="more" ${odd.length ? '' : 'open'}><summary>${odd.length ? 'Everything else' : 'All look easy or long'}, ${rest.length}</summary><ul class="list">${seen.map(row).join('')}</ul>${rest.length > seen.length ? `<p class="soft">${rest.length - seen.length} older ones keep the type shown in your log.</p>` : ''}</details>` : ''}
+    <div class="actions"><button class="main">Save types</button><button type="button" data-act="close">Later</button></div></form>`, 'review', only);
+  $('#f-review').onsubmit = e => {
+    e.preventDefault(); const change = {}, undo = {};
+    for (const a of all) {
+      const now = Store.acts.find(x => x.id === a.id); if (!now) continue;
+      const { review, ...rec } = now, type = val('v-' + a.id) || now.type; rec.type = type;
+      if (type !== now.type && !['easy', 'long'].includes(type) && !now.rpe) { rec.rpe = TYPE_RPE[type]; rec.src = now.src || { sport: now.sport, date: now.date, dist: now.dist || 0, dur: now.dur, ...(now.start ? { start: now.start } : {}) }; }
+      undo['a-' + a.id] = now; change['a-' + a.id] = rec;
+    }
+    dlg.close(); Store.setMany(change); toast(Object.values(change).some(a => a.type === 'race' || a.type === 'test') ? 'Saved. Your targets now use those results.' : 'Types saved', () => Store.setMany(undo));
+  };
+}
 /* Strava charges for its API, so this reads the list a person copies from their own activities page. */
 function stravaForm() {
   if (blocked()) return;
@@ -876,7 +895,7 @@ function stravaForm() {
       : `<p><b>${found.count} new</b>${found.dup ? `, ${found.dup} already in your log` : ''}</p>${found.fast ? `<p>${fastText(found.fast)}.</p>` : ''}<ul class="list" style="max-height:260px;overflow:auto">${fresh.slice(0, 50).map(a => `<li style="padding:8px 0" class="row between"><span>${dot(a.sport)}${esc(a.notes || SPORTS[a.sport])}<small class="soft" style="display:block">${SPORTS[a.sport]}, ${date(a.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small></span><span class="num">${[fmtDist(a.sport, a.dist), hms(a.dur)].filter(Boolean).join(', ')}</span></li>`).join('')}</ul>${fresh.length > 50 ? `<p class="soft">and ${fresh.length - 50} more</p>` : ''}`;
   };
   dlg.oninput = upd; $('#v-text').focus();
-  $('#f-strava').onsubmit = e => { e.preventDefault(); if (!found.count || blocked()) return; dlg.close(); const left = linkNew(add, found.ids); Store.setMany(add); toast(`${found.count} ${found.count === 1 ? 'activity' : 'activities'} added from Strava.${left} Mark any races as Race so they set your paces.`); };
+  $('#f-strava').onsubmit = e => { e.preventDefault(); if (!found.count || blocked()) return; dlg.close(); const left = linkNew(add, found.ids); Store.setMany(add); toast(`${found.count} ${found.count === 1 ? 'activity' : 'activities'} added from Strava.${left}`); reviewForm(found.ids); };
 }
 /* A backup is checked in full, then shown against what is here now. Nothing changes until the person agrees. */
 function restoreForm(name, { docs, fast }) {
@@ -929,7 +948,7 @@ async function importFiles(files) {
   const msg = [`${count} ${count === 1 ? 'activity' : 'activities'} imported`, dup && `${dup} already in your log`, old && `${old} older ones left out`, fast && fastText(fast), bad.length && `could not read ${bad.join(', ')}`].filter(Boolean).join('; ') + '.' + highText(high);
   if (bad.length && $('#i-out')) return say(msg + ' Check the file is one of the types above.');
   if (dlg.open) dlg.close();
-  toast(msg + left + (count ? ' Mark any races as Race so they set your paces.' : ''));
+  toast(msg + left); if (ids.length) reviewForm(ids);
 }
 /* Save a generated file: through the host when it is a Claude artifact, otherwise as an ordinary download. */
 async function saveFile(filename, data, mime, done) {
@@ -1105,7 +1124,7 @@ function toast(msg, undo, ms) {
   el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, ms || (undo ? 9000 : 5000));
 }
 const ACTS = {
-  goal: goalForm, target: targetForm, pickup: pickUp, style: styleForm, plandetail: planDetail, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, shortcut: shortcutForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
+  review: () => reviewForm(), goal: goalForm, target: targetForm, pickup: pickUp, style: styleForm, plandetail: planDetail, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, shortcut: shortcutForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
   injury: () => healthForm({ kind: 'injury' }), illness: () => healthForm({ kind: 'illness' }), condition: () => healthForm({ kind: 'condition' }),
   clearfind: () => { filter = search = ''; shown = 60; render(); },
   more: () => { shown += 100; $('#log-list').innerHTML = logList(); },
@@ -1252,6 +1271,7 @@ function shortcutForm() {
 }
 addEventListener('hashchange', () => { if (location.hash.startsWith('#add=')) receive(); else render(); });
 let wasW = innerWidth; addEventListener('resize', () => { if (innerWidth !== wasW) { wasW = innerWidth; drawCharts(); } });
+setInterval(() => { if (F.t && F.t !== today() && !dlg.open && !drag) render(); }, 20000);         // left open past midnight: move on to the new day, but never under an open form
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { Store.refresh(); if (!dlg.open || F.t !== today()) render(); } });
 
 /* ---------- start ---------- */
@@ -1259,7 +1279,7 @@ Tour.init({ show, render, icon, esc, today, day, toast, facts: () => F, sample: 
 function start(saved) {
   Store.init(render); render(); receive();
   if (saved && saved.form) {                                               // the page was updated while a form was open: put it back
-    const f = { log: logForm, goal: goalForm, target: targetForm, profile: profileForm, health: healthForm, check: checkForm, strava: stravaForm }[saved.form.name];
+    const f = { log: logForm, goal: goalForm, target: targetForm, profile: profileForm, health: healthForm, check: checkForm, strava: stravaForm, review: reviewForm }[saved.form.name];
     const put = ticks => (saved.vals || []).forEach(([id, v]) => { const el = document.getElementById(id); if (el && (typeof v === 'boolean' || !ticks)) el[typeof v === 'boolean' ? 'checked' : 'value'] = v; });
     const refresh = name => dlg.oninput && dlg.oninput({ target: { name } });
     if (f) { f(saved.form.arg); put(true); refresh('sport'); put(false); refresh(); }   // sport and goal first: they decide units and options

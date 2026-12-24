@@ -156,7 +156,7 @@ function estimateFitness(acts, profile, sport, today, entered) {
 /* The person's own easy pace (sec/km) or split (sec/500 m): the middle of their last few easy and long sessions. */
 function usualEasy(acts, sport, today) {
   const per = sport === 'run' ? 1000 : 500, from = addDays(today, -60);
-  const l = acts.filter(a => a.sport === sport && (a.type === 'easy' || a.type === 'long') && !(a.rpe > 4) && a.date > from && a.date <= today && a.dist >= 1000 && a.dur > 0)
+  const l = acts.filter(a => a.sport === sport && (a.type === 'easy' || a.type === 'long') && !(a.rpe > 4) && !a.review && a.date > from && a.date <= today && a.dist >= 1000 && a.dur > 0)
     .sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 7).map(a => a.dur / a.dist * per).sort((a, b) => a - b);
   return l.length ? (l[(l.length - 1) >> 1] + l[l.length >> 1]) / 2 : null;
 }
@@ -166,6 +166,33 @@ function sizingFit(fit, easy, sport) {
   if (!easy) return null;
   return sport === 'run' ? clamp(vo2AtSpeed(60000 / easy) / 0.67, 20, 60) : clamp(wattsToSplit(splitToWatts(easy) / 0.55), 90, 170);
 }
+/* ---------- how hard the training was ----------
+   Shares of an activity's time that count as easy, moderate and hard. A workout's warm-up, rests and cool-down are easy, so only part
+   of it counts. kind: the planned session it completed, if any. Threshold and steady work is moderate; intervals and races are hard.
+   A workout outside the plan is judged by how it felt. The shares are a rule of thumb. */
+function intensity(a, kind) {
+  const rpe = a.rpe || (a.type === 'workout' ? 7 : 4), mid = ['threshold', 'steady'].includes(kind), high = kind === 'hard';
+  if (a.type === 'race' || a.type === 'test') return [0.3, 0, 0.7];
+  if (mid || high || a.type === 'workout') return high || !mid && rpe >= 8 ? [0.6, 0, 0.4] : [0.6, 0.4, 0];
+  return rpe >= 7 ? [0.2, 0, 0.8] : rpe >= 5 ? [0.2, 0.8, 0] : [1, 0, 0];
+}
+/* One line of advice on the balance, as {ok, text}, for the training style the person chose. pct: [easy, moderate, hard]. */
+function balance(style, [easy, mid, hard]) {
+  if (easy < 75) return { ok: false, text: 'Aim for about 80% easy. Too much harder work adds fatigue without much extra gain.' };
+  if (style === 'polarised' && mid > hard && mid > 5) return { ok: false, text: 'Polarised training keeps the middle small. Make easy days easier and hard days properly hard.' };
+  if (style === 'threshold' && hard > mid && hard > 8) return { ok: false, text: 'Threshold training is mostly controlled work. Ease your hard sessions back until you could do a little more.' };
+  return { ok: true, text: { polarised: 'A good polarised balance: mostly easy, with the rest properly hard.', threshold: 'A good threshold balance: mostly easy, with the rest controlled.' }[style] || 'Endurance athletes typically keep about 80% easy.' };
+}
+/* ---------- what an imported activity probably was ----------
+   From its name first, then from its pace beside the person's easy pace. Only ever a suggestion, for them to confirm. */
+const guessType = (a, easy) => {
+  const n = a.notes || '', per = a.sport === 'run' ? 1000 : a.sport === 'row' ? 500 : 0, pace = per && a.dist && a.dur ? a.dur / a.dist * per : 0;
+  if (/\b(pre|post)[- ]?race\b|\brace[- ](pace|prep|week|split)/i.test(n)) return /pace|split/i.test(n) ? 'workout' : a.type;
+  if (/\b(time[- ]trial|tt|2k test|5k test|fitness test)\b/i.test(n)) return 'test';
+  if (/\b(race|raced|racing|park ?run|regatta|championships?)\b/i.test(n)) return 'race';
+  if (/\b(intervals?|tempo|threshold|fartlek|reps|repeats|speed ?work|vo2 ?max|hill (reps|repeats|sprints))\b/i.test(n)) return 'workout';
+  return easy && pace && a.dist >= 1500 && pace < easy * 0.87 ? 'workout' : a.type;
+};
 /* Average weekly volume over the last four complete-ish weeks: km for running, minutes for rowing. */
 function weeklyVolume(acts, sport, today, weeks) {
   const n = weeks || 4, from = addDays(today, -7 * n);
@@ -718,7 +745,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
+const api = { intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

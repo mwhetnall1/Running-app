@@ -178,3 +178,15 @@ test('a target with no recent result is flagged, and its pace is never prescribe
   const l = E.outlook({ acts: [], today: '2026-06-01' });
   for (const g of Object.keys(E.GOALS)) { const c = E.goalCheck(g, E.GOALS[g].dist * 0.18, l, 8); assert.equal(c.level, 'warn'); assert.ok(c.unproven); assert.equal(l.racePace(g, E.GOALS[g].dist * 0.18), null); }
 });
+test('threshold work counts as moderate and intervals as hard, planned or not', () => {
+  const w = rpe => ({ type: 'workout', rpe, dur: 3600 });
+  assert.deepEqual(E.intensity(w(7), 'threshold'), [0.6, 0.4, 0]); assert.deepEqual(E.intensity(w(9), 'steady'), [0.6, 0.4, 0]); assert.deepEqual(E.intensity(w(6), 'hard'), [0.6, 0, 0.4]);
+  assert.deepEqual(E.intensity(w(7)), [0.6, 0.4, 0]); assert.deepEqual(E.intensity(w(8)), [0.6, 0, 0.4]); assert.deepEqual(E.intensity({ type: 'race', rpe: 10 }), [0.3, 0, 0.7]); assert.deepEqual(E.intensity({ type: 'easy' }), [1, 0, 0]);
+  assert.ok(E.balance('threshold', [82, 18, 0]).ok); assert.ok(!E.balance('polarised', [82, 18, 0]).ok); assert.ok(E.balance('polarised', [82, 0, 18]).ok); assert.ok(!E.balance('balanced', [60, 40, 0]).ok);
+});
+test('import suggestions come from the name, then the pace', () => {
+  const a = (notes, x) => ({ sport: 'run', type: 'easy', dist: 5000, dur: 1500, notes, ...x });
+  for (const [n, t] of [['Parkrun race', 'race'], ['Cambridge park run', 'race'], ['Head of the river regatta', 'race'], ['Pre-race shakeout', 'easy'], ['Race pace intervals', 'workout'], ['Race week jog', 'easy'], ['5K time trial', 'test'], ['Tempo Tuesday', 'workout'], ['Morning Run', 'easy'], ['Grace and Tracey', 'easy'], ['', 'easy']]) assert.equal(E.guessType(a(n), 300), t, n);
+  assert.equal(E.guessType(a('Lunch run', { dur: 1200 }), 300), 'workout'); assert.equal(E.guessType(a('Lunch run', { dur: 1200 }), null), 'easy'); assert.equal(E.guessType({ sport: 'bike', type: 'easy', dist: 30000, dur: 3000 }, 300), 'easy');
+  assert.equal(E.usualEasy([{ ...a('x'), date: '2026-06-01', review: true }], 'run', '2026-06-02'), null);
+});
