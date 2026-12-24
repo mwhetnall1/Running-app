@@ -106,6 +106,7 @@ function adaptSession(s, records, today) {
   if (s.race || s.date < today || s.skip) return s;
   const { lv, temp, back, hold } = levels(records, today, s.date), l = lv[s.sport];
   if (!l) return s;
+  if (s.strength) return back[s.sport] === 2 ? s : { ...s, was: s.title, title: 'No strength today', kind: 'rest', rest: true, dur: 0, steps: [], why: 'Left out while your health log says to ease off.' };
   const base = { ...s, was: s.title, test: false };
   if (hold[s.sport] && s.date > E.addDays(today, 6)) return { ...base, title: 'On hold until cleared', kind: 'rest', rest: true, hold: true, dist: 0, dur: 0, steps: [], why: 'A suspected stress fracture needs a clinician to clear it first. This session comes back once they do.' };
   if (l === 1) {

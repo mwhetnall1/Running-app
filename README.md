@@ -98,6 +98,10 @@ node --test test/*.test.js
 | Rowing zones | UT2, UT1, AT, TR and AN as shares of 2k power. **Coaching convention**; club definitions vary |
 | Maximum heart rate | 208 - 0.7 x age, unless you enter a measured one |
 | Heart-rate zones | Share of heart-rate reserve, or of maximum if resting rate is unknown |
+| Weekly check-in | Two or more warning signs, or half the sessions missed, suggest easing by about a fifth. Progress adds easy distance only, up to 10% a week below 30 km and 7% above. The cut-offs are a **judgement** |
+| Tune-up races | Two easy days before; two, three or seven after, by distance. **Coaching convention** |
+| Strength | One or two short sessions, never before a hard or long day. Reviews found strength training usually improves running economy and time trials ([Blagrove et al. 2018](https://doi.org/10.1007/s40279-017-0835-7)), with a small effect on rowing performance ([Thiele et al. 2020](https://doi.org/10.1080/02640414.2020.1745502)). The exercises are lighter than most of those studied, so expect less |
+| How hard you train | Threshold and steady work is moderate; intervals and races are hard; warm-ups and rests are easy. The shares are a **rule of thumb** |
 | Training load | Banister TRIMP from average heart rate, otherwise session RPE x minutes; scaled so an hour at threshold is 100 |
 | Injury traffic light | Worst pain 0-3 train, 4-5 easy and shorter, 6+ stop; worse next day moves up a level. Follows the pain-monitoring approach in [Silbernagel et al. 2007](https://consensus.app/papers/details/w:4da49c5f-c08e-489d-abe1-d3dd02e57aac/?utm_source=claude_desktop), a small trial in Achilles tendinopathy. Published cut-offs vary, so the exact bands are **convention** |
 | Suspected stress fracture | Holds every session in the sports it affects, for the whole plan and the calendar, until a clinician clears it. Then any pain stops it again |

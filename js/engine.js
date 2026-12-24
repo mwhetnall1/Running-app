@@ -660,6 +660,92 @@ function buildPlan(o) {
   return { weeks, sessions };
 }
 
+/* ---------- tune-up races ----------
+   A smaller race inside a plan: `tune: true`, not `race`, which is the goal itself. The two days before it and a few after it stay easy.
+   Days after, and how far it must be from the goal race, are coaching convention. A session that changed keeps what it was in `orig`,
+   so taking the race out puts everything back. */
+const TUNES = {
+  run: [[5000, '5K', 2, 7], [10000, '10K', 3, 14], [21097.5, 'Half marathon', 7, 21]],   // metres, name, easy days after, least days before the goal
+  row: [[2000, '2k', 2, 7], [5000, '5k', 3, 10], [6000, '6k', 3, 10]]
+};
+const DEMAND = ['hard', 'threshold', 'steady', 'long', 'race'];
+const tuneInfo = (sport, dist) => { const t = (TUNES[sport] || []).find(x => x[0] === dist); return t && { dist, name: t[1], after: t[2], before: t[3] }; };
+/* Why this race cannot be added, or ''. */
+function tuneProblem(plan, date, dist, today) {
+  const g = GOALS[plan.goal], t = tuneInfo(g.sport, dist);
+  if (!t) return 'Choose a distance.';
+  if (!date) return 'Choose a date.';
+  if (date <= today) return 'Choose a date from tomorrow.';
+  if (diffDays(date, plan.date) < t.before) return `Leave at least ${t.before} days between a ${t.name} and your ${g.name}, so you arrive fresh.`;
+  if (plan.sessions.some(s => s.tune && s.date !== date && Math.abs(diffDays(s.date, date)) <= 6)) return 'You already have a tune-up race within a week of that.';
+  if (plan.sessions.some(s => s.tune && s.date === date)) return 'You already have a tune-up race that day.';
+  return '';
+}
+function addTune(plan, date, dist, done) {                                 // done(session): already logged, so leave it alone
+  const g = GOALS[plan.goal], run = g.sport === 'run', t = tuneInfo(g.sport, dist), id = `${planKey()}-tune`, from = addDays(date, -2), to = addDays(date, t.after), off = [];
+  const near = plan.weeks.find(w => date >= w.start && date <= addDays(w.start, 6)), rest = [];
+  for (const s of plan.sessions) {
+    if (s.race || s.goal || done && done(s) || s.date < from || s.date > to || s.strength && s.date !== date) { rest.push(s); continue; }
+    if (s.date === date) { off.push(s); continue; }                        // the race takes that day
+    if (!DEMAND.includes(s.kind) || s.orig || s.skip) { rest.push(s); continue; }
+    const f = s.kind === 'long' ? 0.5 : 0.7, d = run ? Math.max(3000, Math.round(s.dist * f / 500) * 500) : 0, dur = run ? Math.round(s.dur * d / s.dist * 1.05) : Math.max(1200, Math.round(s.dur * f / 300) * 300);
+    const { title, kind, why, steps, dist: was, dur: long, test } = s, orig = { by: id, title, kind, why, steps, dur: long, ...(was !== undefined ? { dist: was } : {}), ...(test ? { test } : {}) };
+    const x = { ...s, title: run ? 'Easy run' : 'UT2 steady row', kind: 'easy', why: s.date < date ? 'Kept easy so you race fresh.' : 'Kept easy while you recover from your race.', steps: [run ? { d, z: 'easy', label: 'Easy, able to chat' } : { t: dur, z: 'ut2', label: 'Steady, able to chat' }], dur, orig, ...(run ? { dist: d } : {}) };
+    delete x.test; delete x.adj; rest.push(x);
+  }
+  rest.push({ id, date, wk: near ? near.n : 1, sport: g.sport, title: `Tune-up ${t.name}`, kind: 'race', tune: true, dist, dur: Math.round(dist * (run ? 0.33 : 0.24)), why: 'A race before the race: practise your warm-up, pacing and nerves. The result updates your estimate.', steps: [{ d: dist, z: 'max', label: 'Race it, evenly paced' }], off });
+  return { ...plan, sessions: rest.sort(byDate) };
+}
+function removeTune(plan, id, today) {
+  const t = plan.sessions.find(s => s.id === id && s.tune); if (!t) return plan;
+  const back = plan.sessions.filter(s => s !== t).map(s => { if (!s.orig || s.orig.by !== id) return s; const { by, ...was } = s.orig, { orig, ...now } = s; return { ...now, ...was }; });
+  return { ...plan, sessions: [...back, ...(t.off || []).filter(s => s.date >= today)].sort(byDate) };
+}
+const byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.strength ? 1 : 0) - (b.strength ? 1 : 0);
+
+/* ---------- strength ----------
+   One or two short optional sessions a week, on days the person trains, never the day before a hard, long or race day, never in the last week
+   before the goal, nor in the two days before a tune-up race. Sessions still in a good place stay put, so moves and skips survive. */
+const strengthOk = (plan, date) => {
+  const next = addDays(date, 1), live = plan.sessions.filter(s => !s.strength && !s.skip && !s.rest);
+  return diffDays(date, plan.date) > 7 && !live.some(s => s.date === next && DEMAND.includes(s.kind) || s.date === date && ['long', 'race'].includes(s.kind) || s.tune && s.date > date && diffDays(date, s.date) <= 2);
+};
+function placeStrength(plan, today, done) {
+  const want = plan.strength || 0, keep = plan.sessions.filter(s => !s.strength || s.date < today || done && done(s)), had = plan.sessions.filter(s => !keep.includes(s)), key = planKey(), out = [];
+  const base = { ...plan, sessions: keep };
+  for (const w of plan.weeks) {
+    if (w.goal || addDays(w.start, 6) < today || !want) continue;
+    const days = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(w.start, i)), inWeek = l => l.filter(s => s.strength && s.date >= w.start && s.date <= days[6]);
+    const mine = [...inWeek(keep)]; for (const s of inWeek(had)) if (mine.length < want && strengthOk(base, s.date)) { mine.push(s); out.push(s); }
+    const rank = d => { const on = base.sessions.filter(s => s.date === d && !s.rest); return on.some(s => ['hard', 'threshold', 'steady'].includes(s.kind)) ? 1 : 0; };   // an easy day first, otherwise after a hard session
+    const free = days.filter(d => d >= today && plan.days.includes(dow(d)) && strengthOk(base, d)).sort((a, b) => rank(a) - rank(b));
+    for (const d of free) if (mine.length < want && !mine.some(s => Math.abs(diffDays(s.date, d)) < 2)) {
+      const s = { id: `${key}-st${out.length}`, date: d, wk: w.n, sport: 'other', strength: true, title: 'Strength', kind: 'easy', dur: 1500, why: 'Short, regular strength work supports your main sport. It is optional, so drop it before you drop sleep.', steps: [{ t: 1500, z: 'xeasy', label: 'Controlled, two or three reps left in hand' }] };
+      mine.push(s); out.push(s);
+    }
+  }
+  return { ...plan, sessions: [...keep, ...out].sort(byDate) };
+}
+/* Two alternating sessions per sport: [exercise, sets and reps, how]. Bodyweight or light weights, no gym needed. */
+const MOVES = {
+  run: [[['Split squat', '3 × 8 each leg', 'Slow down, strong up'], ['Single-leg calf raise', '3 × 12 each leg', 'Full height, slow lower'], ['Single-leg bridge', '2 × 10 each leg', 'Hips level'], ['Side plank', '2 × 30 s each side', 'Straight line, keep breathing']],
+    [['Step-up', '3 × 8 each leg', 'Knee-high step, no push from the back foot'], ['Bent-knee calf raise', '3 × 12', 'Works the lower calf'], ['Single-leg deadlift', '3 × 8 each leg', 'Hinge at the hip, back flat'], ['Dead bug', '2 × 8 each side', 'Lower back stays down']]],
+  row: [[['Goblet squat', '3 × 8', 'Chest up, full depth you can control'], ['One-arm row', '3 × 10 each arm', 'Pull to the hip'], ['Hip hinge or deadlift', '3 × 8', 'Back flat, push the floor away'], ['Front plank', '3 × 30 s', 'Ribs down']],
+    [['Split squat', '3 × 8 each leg', 'Slow down, strong up'], ['Press-up', '3 × 8 to 12', 'Balances all the pulling'], ['Hip bridge', '3 × 12', 'Pause at the top'], ['Side plank', '2 × 30 s each side', 'Protects your back late in a piece']]]
+};
+const movesFor = (sport, date) => MOVES[sport][Math.floor(toMs(date) / DAY / 7 * 2) % 2];
+
+/* ---------- interval repeats ----------
+   reps: {d: metres each, or t: seconds each; vals: one number per repeat; target: [fast, slow] or null}. For distance repeats a value is the
+   time taken; for timed repeats it is the pace (sec/km) or split (sec/500 m). */
+function repStats(r) {
+  const v = r.vals.filter(x => x > 0); if (!v.length) return null;
+  const avg = v.reduce((a, b) => a + b, 0) / v.length, fast = Math.min(...v), slow = Math.max(...v), sd = Math.sqrt(v.reduce((t, x) => t + (x - avg) ** 2, 0) / v.length) / avg;
+  const drift = v.length > 2 ? (v[v.length - 1] - v[0]) / avg : 0;
+  return { n: v.length, avg, fast, slow, even: v.length < 2 ? '' : sd <= 0.012 ? 'Very even' : sd <= 0.03 ? 'Fairly even' : 'Uneven', trend: drift > 0.02 ? 'You slowed towards the end, so start the next one a little easier.' : drift < -0.02 ? 'You got faster as you went, a sign of good control.' : '',
+    against: !r.target ? null : avg < r.target[0] * 0.99 ? { by: r.target[0] - avg, word: 'faster' } : avg > r.target[1] * 1.01 ? { by: avg - r.target[1], word: 'slower' } : { by: 0, word: 'on' } };
+}
+
 /* ---------- weekly check-in ----------
    One suggestion for the coming week: keep, ease or progress, with the reason in a sentence. The cut-offs are our own judgement.
    o: {sport, done, due: sessions finished and due this past week, easyRpe: average effort of easy sessions or null,
@@ -688,7 +774,7 @@ function weekAdvice(o) {
    Progressing never takes the week past weekLimit or any session past nextLongest. ctx: {sport, recent, longest}. Units: km or minutes. */
 function adjustWeek(sessions, from, to, change, ctx) {
   const run = ctx.sport === 'run', unit = run ? 1000 : 60, key = run ? 'd' : 't', step = run ? 0.5 : 5, least = run ? 2 : 15, size = s => run ? s.dist / 1000 : s.dur / 60;
-  const mine = s => s.date >= from && s.date <= to && s.sport === ctx.sport && !s.race && !s.rest && !s.skip && !s.test && !s.adj;
+  const mine = s => s.date >= from && s.date <= to && s.sport === ctx.sport && !s.race && !s.tune && !s.orig && !s.rest && !s.skip && !s.test && !s.adj;
   const easyStep = s => s.steps.findIndex(x => !x.n && (x.z === 'easy' || x.z === 'ut2') && x[key]);
   const grown = (s, by) => {                                               // `by` km or minutes on the main easy step
     const k = easyStep(s); if (k < 0 || !by) return s;
@@ -752,7 +838,7 @@ function unlike(s, a) {
   const all = a.type === 'race' || a.type === 'test', hard = ['steady', 'threshold', 'hard', 'race'].includes(s.kind);
   if (a.rpe && hard && (a.type === 'easy' || a.type === 'long') && a.rpe <= 4) return true;
   if (a.rpe && !hard && s.kind && (all || a.type === 'workout' && a.rpe >= 6)) return true;
-  if (s.race) return !(Math.abs((a.dist || 0) / s.dist - 1) <= 0.1);
+  if (s.race || s.tune) return !(Math.abs((a.dist || 0) / s.dist - 1) <= 0.1);
   const main = s.test && all && s.steps.find(x => x.z === 'max');          // a test is logged without its warm-up
   if (main && Math.abs((a.dist || 0) / main.d - 1) <= 0.1) return false;
   const size = s.sport === 'run' && s.dist && a.dist ? a.dist / s.dist : s.dur ? a.dur / s.dur : 1;
@@ -768,7 +854,7 @@ function matchPlan(sessions, acts) {
   for (const a of acts) { const s = a.planId && byId.get(a.planId); if (s && offers(s, a)) { used.add(a.id); out[s.id] ||= a; } }
   for (const s of sessions) {
     if (out[s.id]) continue;
-    const a = acts.filter(x => !used.has(x.id) && !x.unplanned && x.date === s.date && offers(s, x) && !differs(s, x)).sort((x, y) => y.dur - x.dur)[0];
+    const a = acts.filter(x => !used.has(x.id) && !x.unplanned && x.date === s.date && offers(s, x) && !differs(s, x) && (!s.strength || /strength|weights|gym|core/i.test(x.notes || ''))).sort((x, y) => y.dur - x.dur)[0];
     if (a) { out[s.id] = a; used.add(a.id); }
   }
   return out;
@@ -779,7 +865,7 @@ function advice(o) {
   const recent = acts.filter(a => a.date > addDays(today, -14) && a.date <= today);
   if (plan) {
     const m = o.m || matchPlan(plan.sessions, acts), g = GOALS[plan.goal];
-    const due = plan.sessions.filter(s => s.date < today && s.date >= addDays(today, -14) && s.date >= (plan.created || '') && !s.race && !s.skip && !off(s.date));   // a rebuilt plan starts with a clean slate
+    const due = plan.sessions.filter(s => s.date < today && s.date >= addDays(today, -14) && s.date >= (plan.created || '') && !s.race && !s.skip && !s.strength && !off(s.date));   // a rebuilt plan starts with a clean slate
     const done = due.filter(s => m[s.id]);
     if (due.length >= 4 && done.length / due.length < 0.6) notes.push({ level: 'warn', rebuild: true, text: `You completed ${done.length} of ${due.length} planned sessions in the last two weeks. Rebuild the plan from your real training rather than cramming the missed ones.` });
     const easy = due.filter(s => s.kind === 'easy' || s.kind === 'long').map(s => m[s.id]).filter(a => a && a.rpe);
@@ -804,7 +890,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
+const api = { TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

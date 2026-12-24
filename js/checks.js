@@ -53,6 +53,7 @@ const activity = a => first(
   [() => maybe(a.hr, 20, 260), 'its heart rate is not a sensible number'],
   [() => maybe(a.rpe, 1, 10), 'its effort is not from 1 to 10'],
   [() => flag(a.review), 'its review mark is wrong'],
+  [() => none(a.reps) || obj(a.reps) && (within(a.reps.d, 50, FAR) || within(a.reps.t, 5, LONGEST)) && Array.isArray(a.reps.vals) && a.reps.vals.length > 0 && a.reps.vals.length <= 60 && a.reps.vals.every(v => within(v, 0, LONGEST)) && a.reps.vals.some(v => v > 0) && (none(a.reps.target) || Array.isArray(a.reps.target) && a.reps.target.length === 2 && a.reps.target.every(num)), 'its repeats are wrong'],
   [() => text(a.notes) && text(a.planId), 'its notes or plan link are not text'],
   [() => (none(a.at) || num(a.at)) && (none(a.start) || num(a.start)), 'its start time is wrong'],
   [() => none(a.src) || obj(a.src) && day(a.src.date) && SPORTS.includes(a.src.sport) && within(a.src.dur, 0, LONGEST) && maybe(a.src.dist, 0, FAR) && (none(a.src.start) || num(a.src.start)), 'its original import details are wrong']);
@@ -93,6 +94,10 @@ const session = s => first(
   [() => !s.race || s.dist > 0, 'is a race without a distance'],
   [() => none(s.from) || day(s.from), 'was moved from a wrong date'],
   [() => none(s.goal) || has(E.GOALS, s.goal), 'belongs to a goal Tuned does not know'],
+  [() => flag(s.tune) && flag(s.strength), 'has a wrong kind'],
+  [() => !s.tune || s.dist > 0, 'is a race without a distance'],
+  [() => none(s.orig) || obj(s.orig) && typeof s.orig.title === 'string' && KINDS.includes(s.orig.kind) && num(s.orig.dur) && maybe(s.orig.dist, 0, FAR) && Array.isArray(s.orig.steps) && s.orig.steps.length > 0 && s.orig.steps.every(step), 'has a wrong record of what it was'],
+  [() => none(s.off) || Array.isArray(s.off) && s.off.every(x => obj(x) && !x.off && !session(x)), 'has a wrong record of what it replaced'],
   [() => none(s.adj) || s.adj === 'ease' || s.adj === 'progress', 'has a wrong weekly change'],
   [() => flag(s.skip) && flag(s.race) && flag(s.test), 'has a wrong setting']);
 function plan(p) {
@@ -107,6 +112,7 @@ function plan(p) {
     [() => none(p.vol) || num(p.vol) && p.vol >= 0, 'its weekly amount is wrong'],
     [() => none(p.created) || day(p.created), 'the date it was made is wrong'],
     [() => text(p.style), 'its style is wrong'],
+    [() => none(p.strength) || whole(p.strength, 0, 2), 'its strength setting is wrong'],
     [() => none(p.checkins) || Array.isArray(p.checkins) && p.checkins.every(c => obj(c) && day(c.week) && ['sleep', 'sore', 'mood'].every(k => whole(c[k], 0, 2)) && text(c.change)), 'one of its weekly check-ins is wrong'],
     [() => Array.isArray(p.weeks) && p.weeks.length > 0 && p.weeks.every(w => obj(w) && num(w.n) && day(w.start) && PHASES.includes(w.phase) && flag(w.cut) && (none(w.goal) || has(E.GOALS, w.goal))), 'its weeks are missing or wrong'],
     [() => Array.isArray(p.sessions) && p.sessions.length > 0, 'its sessions are missing']);
