@@ -174,14 +174,25 @@ const nextLongest = (longest, sport) => { const w = GROW[sport]; return Math.max
    Units are km for running and minutes for rowing. */
 const GOALS = {
   run5k:    { sport: 'run', name: '5K', dist: 5000, weeks: 8, minWeeks: 5, perDay: 10, cap: 55, long: 14, need: 5, longMin: 90, taper: [0.75] },
-  run10k:   { sport: 'run', name: '10K', dist: 10000, weeks: 10, minWeeks: 6, perDay: 11, cap: 65, long: 18, need: 7, longMin: 105, taper: [0.70] },
+  run10k:   { sport: 'run', name: '10K', dist: 10000, weeks: 10, minWeeks: 6, perDay: 11, cap: 65, long: 18, need: 6, longMin: 105, taper: [0.70] },
   half:     { sport: 'run', name: 'Half marathon', dist: 21097.5, weeks: 12, minWeeks: 8, perDay: 12.5, cap: 75, long: 21, need: 14, longMin: 135, taper: [0.60, 0.80] },
   marathon: { sport: 'run', name: 'Marathon', dist: 42195, weeks: 18, minWeeks: 12, perDay: 15, cap: 95, long: 32, need: 24, longMin: 180, taper: [0.55, 0.75] },
   row2k:    { sport: 'row', name: '2k row', dist: 2000, weeks: 10, minWeeks: 5, perDay: 60, cap: 360, long: 80, need: 40, longMin: 80, taper: [0.60] },
   row5k:    { sport: 'row', name: '5k row', dist: 5000, weeks: 10, minWeeks: 5, perDay: 62, cap: 380, long: 90, need: 45, longMin: 90, taper: [0.65] }
 };
 
-/* ---------- goal check ---------- */
+/* ---------- goal check ----------
+   Improvement a week that counts as realistic, and as ambitious: share of race time for running, of power for rowing.
+   An unlikely target comes with the fastest times inside each limit, rounded so that they stay inside it. */
+const RATE = { run: [0.0035, 0.007], row: [0.007, 0.014] };
+function reachable(goalKey, fit, weeks, vol) {
+  const g = GOALS[goalKey], w = Math.max(weeks, 1);
+  const [realistic, ambitious] = RATE[g.sport].map(r => {
+    if (g.sport === 'run') return Math.ceil(predictRun(fit, g.dist, Math.max(vol, 25)) * (1 - r * w) / 5) * 5;
+    return Math.ceil(wattsToSplit(splitToWatts(paulSplit(fit, 2000, g.dist)) * (1 + r * w)) * g.dist / 500 * 10) / 10;
+  });
+  return { sport: g.sport, realistic, ambitious };
+}
 function goalCheck(goalKey, target, fit, weeks, vol) {
   const g = GOALS[goalKey], out = [];
   if (weeks < g.minWeeks) out.push({ level: 'warn', setup: true, text: `${weeks} ${weeks === 1 ? 'week' : 'weeks'} is short for this goal. ${g.minWeeks}+ gives time to adapt, so treat this block as sharpening.` });
@@ -192,16 +203,16 @@ function goalCheck(goalKey, target, fit, weeks, vol) {
     const now = predictRun(fit, g.dist, Math.max(vol, 25)), need = (now - target) / now;
     const rate = need / Math.max(weeks, 1);
     if (need <= 0.002) out.push({ level: 'ok', text: 'Your recent results already point to this time. You could aim higher.' });
-    else if (rate <= 0.0035) out.push({ level: 'ok', text: `Realistic: about ${(need * 100).toFixed(1)}% faster than you are predicted to run today.` });
-    else if (rate <= 0.007) out.push({ level: 'warn', text: `Ambitious: ${(need * 100).toFixed(1)}% faster in ${weeks} weeks. Possible if you are newer to training.` });
-    else out.push({ level: 'bad', text: `Unlikely in ${weeks} weeks: it needs a ${(need * 100).toFixed(1)}% improvement. Pick a nearer target or a later date.` });
+    else if (rate <= RATE.run[0]) out.push({ level: 'ok', text: `Realistic: about ${(need * 100).toFixed(1)}% faster than you are predicted to run today.` });
+    else if (rate <= RATE.run[1]) out.push({ level: 'warn', text: `Ambitious: ${(need * 100).toFixed(1)}% faster in ${weeks} weeks. Possible if you are newer to training.` });
+    else out.push({ level: 'bad', text: `Unlikely in ${weeks} weeks: it needs a ${(need * 100).toFixed(1)}% improvement. Pick a nearer target or a later date.`, options: reachable(goalKey, fit, weeks, vol) });
   } else {
     const wNow = splitToWatts(paulSplit(fit, 2000, g.dist)), wGoal = splitToWatts(target / g.dist * 500);
     const need = wGoal / wNow - 1, rate = need / Math.max(weeks, 1);
     if (need <= 0.005) out.push({ level: 'ok', text: 'Your recent results already point to this time. You could aim higher.' });
-    else if (rate <= 0.007) out.push({ level: 'ok', text: `Realistic: needs ${(need * 100).toFixed(0)}% more power (${Math.round(wNow)} to ${Math.round(wGoal)} W).` });
-    else if (rate <= 0.014) out.push({ level: 'warn', text: `Ambitious: ${(need * 100).toFixed(0)}% more power in ${weeks} weeks (${Math.round(wNow)} to ${Math.round(wGoal)} W).` });
-    else out.push({ level: 'bad', text: `Unlikely in ${weeks} weeks: it needs ${(need * 100).toFixed(0)}% more power. Pick a nearer target or a later date.` });
+    else if (rate <= RATE.row[0]) out.push({ level: 'ok', text: `Realistic: needs ${(need * 100).toFixed(0)}% more power (${Math.round(wNow)} to ${Math.round(wGoal)} W).` });
+    else if (rate <= RATE.row[1]) out.push({ level: 'warn', text: `Ambitious: ${(need * 100).toFixed(0)}% more power in ${weeks} weeks (${Math.round(wNow)} to ${Math.round(wGoal)} W).` });
+    else out.push({ level: 'bad', text: `Unlikely in ${weeks} weeks: it needs ${(need * 100).toFixed(0)}% more power. Pick a nearer target or a later date.`, options: reachable(goalKey, fit, weeks, vol) });
   }
   return out;
 }
@@ -567,6 +578,13 @@ function longCheck(o) {
   return { peak: got, need: need(o.goal), later, shorter };
 }
 
+/* Plans saved before short long sessions could grow stay flat for good. Returns the size they are stuck at (km or minutes), or 0. */
+function stuckLong(plan, today) {
+  const g = GOALS[plan.goal], full = plan.weeks.filter(w => !w.cut && w.phase !== 'taper' && w.phase !== 'race').map(w => w.start);
+  const l = plan.sessions.filter(s => s.kind === 'long' && s.sport === g.sport && s.date >= today && full.includes(monday(s.date))).sort((a, b) => a.date < b.date ? -1 : 1).map(s => g.sport === 'run' ? s.dist / 1000 : s.dur / 60);
+  return l.length > 1 && Math.max(...l) < GROW[g.sport].short && l[l.length - 1] <= l[0] ? l[0] : 0;
+}
+
 /* ---------- plan against log ---------- */
 /* Pair each logged activity with at most one planned session: explicit link first, then same day and sport. */
 function matchPlan(sessions, acts) {
@@ -585,7 +603,7 @@ function advice(o) {
   const recent = acts.filter(a => a.date > addDays(today, -14) && a.date <= today);
   if (plan) {
     const m = matchPlan(plan.sessions, acts), g = GOALS[plan.goal];
-    const due = plan.sessions.filter(s => s.date < today && s.date >= addDays(today, -14) && !s.race && !off(s.date));
+    const due = plan.sessions.filter(s => s.date < today && s.date >= addDays(today, -14) && s.date >= (plan.created || '') && !s.race && !off(s.date));   // a rebuilt plan starts with a clean slate
     const done = due.filter(s => m[s.id]);
     if (due.length >= 4 && done.length / due.length < 0.6) notes.push({ level: 'warn', rebuild: true, text: `You completed ${done.length} of ${due.length} planned sessions in the last two weeks. Rebuild the plan from your real training rather than cramming the missed ones.` });
     const easy = due.filter(s => s.kind === 'easy' || s.kind === 'long').map(s => m[s.id]).filter(a => a && a.rpe);
@@ -610,7 +628,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, usualEasy, sizingFit, nextLongest, longCheck, weeklyVolume, longestRecent, GOALS, goalCheck, racePaceFor, pickHardDays, styleOf, buildPlan, matchPlan, advice };
+const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, usualEasy, sizingFit, nextLongest, longCheck, stuckLong, weeklyVolume, longestRecent, GOALS, goalCheck, racePaceFor, pickHardDays, styleOf, buildPlan, matchPlan, advice };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

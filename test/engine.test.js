@@ -153,3 +153,17 @@ test('a beginner\'s first hard session is no longer than their long run', () => 
     assert.ok(size <= (run ? 4 : 35), `${goal} ${style}: ${s.title} ${size}`); assert.ok(s.steps[1].n >= 2 && s.steps[0].z === (run ? 'easy' : 'ut2'));
   }
 });
+test('an unlikely target offers a realistic and an ambitious time that hold up when used', () => {
+  const row = E.goalCheck('row2k', 450, E.row2kSplit(2000, 520), 11, 100)[0];
+  assert.equal(row.level, 'bad'); near(row.options.realistic, 507.3, 0.2); near(row.options.ambitious, 495.8, 0.2);
+  for (const goal of Object.keys(E.GOALS)) for (const weeks of [1, 3, 11, 18]) for (const fit of E.GOALS[goal].sport === 'run' ? [28, 50] : [130, 100]) {
+    const o = E.goalCheck(goal, 60, fit, weeks, 30)[0] && E.goalCheck(goal, 60, fit, weeks, 30).find(c => c.level === 'bad').options, last = t => E.goalCheck(goal, t, fit, weeks, 30).pop();
+    assert.match(last(o.realistic).text, /^Realistic|already/); assert.match(last(o.ambitious).text, /^Ambitious|^Realistic/); assert.ok(o.ambitious <= o.realistic);
+  }
+  assert.equal(E.goalCheck('run5k', 1180, 50, 10, 40)[0].options, undefined);
+});
+test('only plans stuck on a flat, short long session are offered a rebuild', () => {
+  const p = { goal: 'run10k', ...E.buildPlan(plan()) }, flat = { ...p, sessions: p.sessions.map(s => s.kind === 'long' ? { ...s, dist: 3000 } : s) };
+  assert.equal(E.stuckLong(flat, T), 3); assert.equal(E.stuckLong(flat, p.sessions[p.sessions.length - 1].date), 0);
+  for (const goal of Object.keys(E.GOALS)) for (const k of [0, 1, 4]) { const run = E.GOALS[goal].sport === 'run', q = { goal, ...E.buildPlan(plan({ goal, vol: k * (run ? 10 : 60), longest: k * (run ? 4 : 20) })) }; for (let i = 0; i < 60; i += 7) assert.equal(E.stuckLong(q, E.addDays(T, i)), 0, `${goal} ${k} ${i}`); }
+});
