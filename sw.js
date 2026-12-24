@@ -1,5 +1,5 @@
 /* Network first, and past the browser's own cache (GitHub Pages allows it 10 minutes), so updates show on the next load. The saved copy is used offline. */
-const CACHE = 'tuned-v2', FILES = ['./', 'css/app.css', 'js/engine.js', 'js/health.js', 'js/importers.js', 'js/store.js', 'js/app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png'];
+const CACHE = 'tuned-v3', FILES = ['./', 'css/app.css', 'js/engine.js', 'js/health.js', 'js/importers.js', 'js/store.js', 'js/tour.js', 'js/app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => /^(lane-one|tuned)-/.test(k) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

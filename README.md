@@ -70,6 +70,7 @@ node --test test/*.test.js
 | `js/health.js` | Injuries, illness and conditions, and how they ease the plan |
 | `js/importers.js` | Apple Health, Strava export, TCX and GPX |
 | `js/store.js` | Saving, and syncing when hosted as an artifact |
+| `js/tour.js` | First-time tour on sample data |
 | `js/app.js`, `css/app.css` | Interface |
 
 ## Where the numbers come from

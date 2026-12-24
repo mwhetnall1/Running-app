@@ -163,8 +163,8 @@ function welcome() {
   const go = (act, text) => `<li><button data-act="${act}">${text}${icon('next', 1)}</button></li>`;
   return `<div class="wrap home solo"><div class="stack"><section class="card now"><h1>Train for your next best</h1><p style="margin-top:8px">Pick a race and a date. You get a weekly plan with targets from your own results.</p>
     <div class="keys3" style="margin-top:20px"><div class="key"><b>5K to marathon</b><span>Running</span></div><div class="key"><b>2k and 5k</b><span>Rowing</span></div></div>
-    <div class="go"><button class="main" data-act="goal">Set a goal</button></div></section>
-    <section class="card" style="padding-block:4px"><ul class="nav-list">${go('log', 'Log an activity')}${go('import', 'Import past workouts')}${go('sample', 'See a running example')}${go('samplerow', 'See a rowing example')}</ul></section></div></div>`;
+    <div class="go two"><button class="main" data-act="goal">Set a goal</button>${Tour.loaded() ? '<button data-act="tour">Take a 1-minute tour</button>' : ''}</div></section>
+    <section class="card" style="padding-block:4px"><ul class="nav-list">${go('log', 'Log an activity')}${go('import', 'Import past workouts')}${go('example', 'Explore an example')}</ul></section></div></div>`;
 }
 /* 1. What am I doing today? */
 function todayCard() {
@@ -588,7 +588,7 @@ function profileForm() {
     ${field('p-rest', 'Resting heart rate', `<input id="p-rest" inputmode="numeric" autocomplete="off" value="${p.restHr || ''}">`, 'Taken on waking')}
     <fieldset class="full"><legend>Recent running result</legend><div class="fields" style="margin:0"><select id="p-rd" aria-label="Running distance">${options(RUN_D, String(b.dist || 5000))}</select>${hmsFields('p-r', b.dur, true)}</div></fieldset>
     <fieldset class="full"><legend>Recent rowing result</legend><div class="fields" style="margin:0"><select id="p-wd" aria-label="Rowing distance">${options(ROW_D, String(w.dist || 2000))}</select>${hmsFields('p-w', w.dur, true)}</div></fieldset></div>
-    <p class="err" id="err" role="alert"></p><div class="actions"><button class="main">Save profile</button><button type="button" data-act="close">Cancel</button>${Store.isSample ? '' : '<button type="button" class="quiet push" data-act="sample">View sample data</button>'}</div></form>`, 'profile');
+    <p class="err" id="err" role="alert"></p><div class="actions"><button class="main">Save profile</button><button type="button" data-act="close">Cancel</button>${Store.isSample ? '' : '<button type="button" class="quiet push" data-act="sample">View sample data</button>'}</div><button type="button" class="link" data-act="retour">Take the tour again</button></form>`, 'profile');
   $('#f-prof').onsubmit = e => {
     e.preventDefault();
     const age = Math.round(n('p-age')), mx = Math.round(n('p-max')), rs = Math.round(n('p-rest')), rt = readHms('p-r'), wt = readHms('p-w'), rd = +val('p-rd'), wd = +val('p-wd');
@@ -661,7 +661,7 @@ async function importFiles(files) {
   for (const f of files) {
     try {
       say(`Reading ${f.name}`);
-      if (/\.json$/i.test(f.name)) { const d = JSON.parse(await f.text()).docs; if (!d) throw 0; for (const k in d) if (k === 'profile' || k === 'plan' || /^[ah]-[\w-]+$/.test(k)) { add[k] = d[k]; if (k.startsWith('a-')) count++; } continue; }
+      if (/\.json$/i.test(f.name)) { const d = JSON.parse(await f.text()).docs; if (!d) throw 0; for (const k in d) if (k === 'profile' || k === 'plan' || k === 'tour' || /^[ah]-[\w-]+$/.test(k)) { add[k] = d[k]; if (k.startsWith('a-')) count++; } continue; }
       let list, last = -1;
       const progress = p => { const n = Math.round(p * 100); if (n !== last) { last = n; say(`Reading ${f.name}, ${n}%`); } };
       if (/\.(zip|xml)$/i.test(f.name)) {
@@ -830,7 +830,8 @@ const ACTS = {
   injury: () => healthForm({ kind: 'injury' }), illness: () => healthForm({ kind: 'illness' }), condition: () => healthForm({ kind: 'condition' }),
   clearfind: () => { filter = search = ''; shown = 60; render(); },
   more: () => { shown += 100; $('#log-list').innerHTML = logList(); },
-  sample: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData()); location.hash = '#home'; }, samplerow: () => { Store.loadSample(sampleData('row')); location.hash = '#home'; }, endsample: () => Store.endSample(),
+  sample: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData()); location.hash = '#home'; }, samplerow: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData('row')); location.hash = '#home'; }, endsample: () => Store.endSample(),
+  tour: () => Tour.ask(true, 'welcome'), retour: () => Tour.ask(true, 'profile'), example: () => Tour.ask(false),
   clearplan: () => { const p = Store.plan; Store.set('plan', null); toast('Plan removed. Your log is unchanged.', () => Store.set('plan', p)); }
 };
 document.addEventListener('click', e => {
@@ -907,7 +908,7 @@ document.addEventListener('pointermove', e => { const el = e.target.closest && e
 $('#file').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
 
 const VIEWS = { home: viewHome, log: viewLog, progress: viewProgress, health: viewHealth };
-const route = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'home'; };                                           // #today and #plan are older links to Home
+const route = () => { const h = Tour.page || location.hash.slice(1); return VIEWS[h] ? h : 'home'; };                                           // #today and #plan are older links to Home
 let lastRoute = null, lastHash = null;
 function render() {
   facts();
@@ -919,7 +920,7 @@ function render() {
   if (typing && $('#search')) { $('#search').focus(); $('#search').setSelectionRange(at, at); }
   if (r !== lastRoute) { scrollTo(0, 0); lastRoute = r; }
   if (location.hash !== lastHash) { lastHash = location.hash; const p = lastHash === '#plan' && $('#plan'); if (p) p.scrollIntoView(); }
-  drawCharts();
+  drawCharts(); Tour.rendered();
 }
 if (Store.hosted) setTimeout(() => { if (!Store.acts.length && !Store.plan) render(); }, 8100);     // stop waiting for the database
 /* A Shortcut opens the page at #add=<workouts>. Complete ones are saved with an Undo; anything unclear opens the form. */
@@ -964,6 +965,7 @@ let wasW = innerWidth; addEventListener('resize', () => { if (innerWidth !== was
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { Store.refresh(); if (!dlg.open || F.t !== today()) render(); } });
 
 /* ---------- start ---------- */
+Tour.init({ show, render, icon, esc, today, sample: sampleData, goal: goalForm });
 function start(saved) {
   Store.init(render); render(); receive();
   if (saved && saved.form) {                                               // the page was updated while a form was open: put it back
