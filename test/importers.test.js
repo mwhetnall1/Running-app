@@ -68,3 +68,14 @@ test('workouts sent by an iPhone Shortcut', () => {
   assert.equal(one('Running|2026-06-03T07:12:00+0100|45:00|8 km|').a.start, Date.parse('2026-06-03T06:12:00Z'));
   assert.equal(I.parseShared('Running||45:00|8 km|\n\nCycling||60:00|25 km|', now).length, 2);
 });
+
+test('Shortcut without extra apps: start and end times', () => {
+  const now = Date.parse('2026-06-03T09:00:00Z'), one = t => I.parseShared(t, now)[0], S = '2026-06-03T07:12:00+01:00', at = m => `2026-06-03T0${7 + Math.floor((12 + m) / 60)}:${String((12 + m) % 60).padStart(2, '0')}:00+01:00`;
+  assert.deepEqual(one(`Running | ${S}\n | ${at(45)} | 8.0212345678 km | 148.37`), { sure: true, a: { sport: 'run', date: '2026-06-03', dist: 8021, dur: 2700, notes: 'Running', start: Date.parse(S), hr: 148 } });
+  assert.equal(one(`Running | ${S} | ${at(45)} | 16 km | 148`).sure, false);                       // counted twice
+  assert.equal(one(`Running | ${S} | ${at(100)} | 5 km | 148`).sure, false);                       // start left over from earlier
+  const stale = one(`Running | 2026-06-02T07:00:00+01:00 | ${at(45)} | 9 km | `); assert.deepEqual([stale.sure, stale.a.dur, stale.a.date, stale.a.start], [false, 0, '2026-06-03', undefined]);
+  const bike = one(`Cycling | ${S} | ${at(60)} | 0.4 km | 130`); assert.deepEqual([bike.sure, bike.a.dist, bike.a.dur], [false, 0, 3600]);
+  assert.equal(one(`Yoga | ${S} | ${at(30)} | 0.1 km | 90`).sure, true); assert.equal(one(`Walking | ${S} | ${at(30)} | 2.5 km | 90`).a.dist, 2500);
+  assert.equal(one(`Running | ${S} | ${at(45)} | km | `).sure, false); assert.equal(one(` | ${at(45)} | 5 km | `).sure, false);
+});

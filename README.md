@@ -36,7 +36,10 @@ The Shortcut opens `https://<address>/#add=` followed by URL-encoded text, one w
 ```
 type | start | duration | distance | heart rate
 Outdoor Run | 2026-06-03T07:12:00+01:00 | 45:12 | 8.02 km | 148
+Running | 2026-06-03T07:12:00+01:00 | 2026-06-03T07:58:00+01:00 | 8.02 km | 148
 ```
+
+The second form gives the end time in place of the duration. It needs only the actions built into Shortcuts, so it works without iOS 26 or extra apps; distance is read on foot only.
 
 Complete workouts are saved with an Undo. If a unit or detail is missing, the form opens to check first. `#add=test` checks the link without adding anything. The part after `#` stays on the phone and is never sent to the web server.
 
