@@ -22,6 +22,10 @@ Published as a Claude artifact, it also syncs to a private database for each sig
 | Progress | Fitness trend, training time, effort and race predictions |
 | Health | What you can do today, injuries, illness, conditions and history |
 
+## Matching activities to the plan
+
+An activity completes a planned session on the same day in the same sport, or in the sport offered instead while you are injured. If it clearly differs, such as a short easy run on an interval day, the app asks when you log it. Imports that differ stay unlinked: open the activity, or the session, to link it. **Unlink** undoes a match. Changing an activity's day or sport drops its link.
+
 ## Import workouts
 
 All routes are free. The app shows the steps under **Log > More > Import files**.

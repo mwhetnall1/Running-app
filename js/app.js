@@ -44,8 +44,49 @@ function facts() {
   // F.plan has sessions eased to match the health log; Store.plan keeps the originals and is the one to edit
   const plan = saved && { ...saved, sessions: H.adaptPlan(saved.sessions.map(sportWords), health, t) };
   const hp = H.hrUnreliable(health, t) ? { ...profile, age: null, maxHr: null, noHr: true } : profile;
-  const look = E.outlook({ acts, profile, today: t, entered: enteredKm(saved) }), m = plan ? E.matchPlan(plan.sessions, acts) : {};
-  F = { t, acts, profile, hp, health, plan, look, fit: look.fit, m };
+  const look = E.outlook({ acts, profile, today: t, entered: enteredKm(saved) });
+  const slots = saved ? H.withOffers(saved.sessions, health, t) : [], m = E.matchPlan(slots, acts);   // slots: saved sessions with what the health log offered instead
+  if (plan) {                                                              // an injury logged later must not rename what is already done
+    const slot = new Map(slots.map(s => [s.id, s]));
+    plan.sessions = plan.sessions.map(s => m[s.id] ? { ...sportWords(E.doneAs(slot.get(s.id), m[s.id])), as: undefined, was: undefined } : s);
+  }
+  F = { t, acts, profile, hp, health, plan, look, fit: look.fit, slots, m };
+}
+
+/* ---------- linking activities to sessions ---------- */
+const sessionOf = a => { const id = Object.keys(F.m).find(k => F.m[k].id === a.id); return id && F.plan.sessions.find(x => x.id === id); };
+const unlinked = ({ planId, planAlt, unplanned, ...a }) => a;
+const linked = (a, slot) => ({ ...unlinked(a), planId: slot.id, ...(a.sport !== slot.sport ? { planAlt: true } : {}) });
+const isOpen = (s, m) => !m[s.id] && !(s.as && s.as.rest);
+/* That day's session in the same sport, still waiting for an activity. */
+const openSlot = (a, m) => F.slots.find(s => s.date === a.date && !s.skip && isOpen(s, m) && E.offers(s, a));
+/* Up to a week either side, nearest first. Future sessions are left out: move one to today to do it early. */
+const linkable = a => sessionOf(a) ? [] : F.slots.filter(s => s.date <= F.t && Math.abs(E.diffDays(s.date, a.date)) <= 7 && isOpen(s, F.m) && E.offers(s, a)).sort((x, y) => Math.abs(E.diffDays(x.date, a.date)) - Math.abs(E.diffDays(y.date, a.date)));
+function linkTo(id, to) {
+  const a = F.acts.find(x => x.id === id), slot = F.slots.find(x => x.id === to); if (!a || !slot || !E.offers(slot, a)) return;
+  Store.set('a-' + id, linked(a, slot));
+  return () => Store.set('a-' + id, a);
+}
+/* Keep the matches found for new imports, and say how many are left beside a session they clearly differ from. */
+function linkNew(add, ids) {
+  if (!F.plan || add.plan) return '';
+  const all = [...F.acts.map(x => add['a-' + x.id] || x), ...ids.map(id => add['a-' + id])], m = E.matchPlan(F.slots, all), mine = new Set(ids);
+  for (const s of F.slots) if (m[s.id] && mine.has(m[s.id].id)) add['a-' + m[s.id].id] = linked(m[s.id], s);
+  const left = ids.map(id => add['a-' + id]).filter(a => !a.planId && openSlot(a, m)).length;
+  return !left ? '' : ids.length === 1 ? ' It does not look like that day\'s session. Open it in the log to link it.' : ` ${left} ${left === 1 ? 'does' : 'do'} not look like that day's session. Open ${left === 1 ? 'it' : 'them'} in the log to link ${left === 1 ? 'it' : 'them'}.`;
+}
+const actLine = a => [fmtDist(a.sport, a.dist), mins(a.dur)].filter(Boolean).join(', ');
+/* The activity is already saved, unlinked, so closing this loses nothing. */
+function askPlanned(id, to, msg) {
+  const a = F.acts.find(x => x.id === id), s = F.plan.sessions.find(x => x.id === to);
+  show(`<div class="body"><h2 id="dlg-title">Was this your planned session?</h2><p class="soft">Your activity is saved. It looks different from the plan.</p>
+    <div class="keys3" style="margin-top:16px"><div class="key"><b>${esc(actTitle(a))}</b><span>You logged ${actLine(a)}</span></div><div class="key"><b>${esc(s.title)}</b><span>Planned ${amount(s)}${s.date === a.date ? '' : ` on ${date(s.date)}`}</span></div></div>
+    <div class="actions"><button class="main" data-link="${esc(id)}" data-to="${esc(to)}">Yes, mark it done</button><button data-extra="${esc(id)}">No, it was extra</button></div></div>`);
+  dlg.addEventListener('close', () => toast(msg), { once: true });
+}
+function linkCard(id) {
+  const a = F.acts.find(x => x.id === id); if (!a) return;
+  show(`<div class="body"><h2 id="dlg-title">Link to a planned session</h2><p class="soft">${esc(actTitle(a))}, ${actLine(a)}, ${date(a.date)}</p><ul class="list">${linkable(a).map(x => F.plan.sessions.find(s => s.id === x.id)).map(s => `<li><button class="item" data-link="${esc(id)}" data-to="${esc(s.id)}"><span>${WEEK[E.dow(s.date)]}<small>${date(s.date)}</small></span><span><b>${esc(s.title)}</b><small>${tag(s)}</small></span><span class="amt">${amount(s)}</span></button></li>`).join('')}</ul><div class="actions"><button data-act="close">Cancel</button></div></div>`);
 }
 /* One step's target in parts: pace or split, stroke rate, heart rate, effort. */
 function aim(z, sport, goalKey) {
@@ -210,7 +251,7 @@ function weekCard() {
   // a calm prompt for the latest session that slipped by
   const miss = plan && plan.date > t ? plan.sessions.filter(s => s.date >= E.addDays(t, -7) && !s.rest && !s.race && statusOf(s) === 'missed').reverse() : [];
   const ask = miss.length ? `<div class="ask"><p><b>${esc(miss[0].title)}</b> on ${day(miss[0].date)} was not logged${miss.length > 1 ? `, and ${miss.length - 1} other${miss.length > 2 ? 's' : ''} this past week` : ''}.</p><div class="row"><button data-session="${esc(miss[0].id)}">Move or log</button><button data-skip="${esc(miss[0].id)}">Skip it</button><button class="quiet" data-act="goal">Rebuild plan</button></div></div>` : '';
-  const rank = { bad: 0, warn: 1, ok: 2 }, notes = E.advice({ plan, acts, profile: F.hp, today: t, off: d => H.wasOff(F.health, d, t) }).sort((a, b) => rank[a.level] - rank[b.level]).map(n => miss.length ? { ...n, rebuild: false } : n);
+  const rank = { bad: 0, warn: 1, ok: 2 }, notes = E.advice({ plan, m: F.m, acts, profile: F.hp, today: t, off: d => H.wasOff(F.health, d, t) }).sort((a, b) => rank[a.level] - rank[b.level]).map(n => miss.length ? { ...n, rebuild: false } : n);
   const up = Math.max(1, notes.filter(n => n.level === 'bad').length), rest = notes.slice(up);
   return `<section class="card"><div class="head"><h2>This week</h2><span class="num">${w ? `<b>${volText(w.done)}</b> <span class="soft">of ${volText(w.plan)}</span>` : `<b>${mins(trained)}</b>`}</span></div>
     <ol class="strip">${cols}</ol><div class="legend"><span><i class="p"></i>Planned</span><span><i></i>Done</span></div>${ask}
@@ -279,7 +320,7 @@ let filter = '', search = '', shown = 60;
 /* The plan's name for a session if there is one, otherwise the kind of session and the sport's own word for it. */
 const NOUN = { run: 'run', row: 'row', bike: 'ride', swim: 'swim', other: 'session' };
 function actTitle(a) {
-  const id = Object.keys(F.m).find(k => F.m[k].id === a.id), s = id && F.plan.sessions.find(x => x.id === id);
+  const s = sessionOf(a);
   if (s && s.sport === a.sport && !s.race && s.title !== 'Cross-training') return s.title;
   const w = NOUN[a.sport] || 'session', t = { race: `${cap(w)} race`, test: 'Time trial', workout: `${cap(w)} workout`, long: `Long ${w}`, easy: `Easy ${w}` }[a.type] || cap(w);
   return a.type === 'race' ? ({ run: 'Running race', row: 'Rowing race', bike: 'Cycling race', swim: 'Swimming race' }[a.sport] || 'Race') : t;
@@ -292,10 +333,11 @@ function actItem(a) {
 }
 function activityCard(id) {
   const a = F.acts.find(x => x.id === id); if (!a) return;
-  const r = rate(a), m = /^([\d:.]+)\s*(.*)$/.exec(r || ''), keys = [a.dist && ['Time', hms(a.dur)], r && [a.sport === 'run' ? 'Pace' : a.sport === 'row' ? 'Split' : a.sport === 'bike' ? 'Speed' : 'Pace', m ? `${m[1]} ${m[2]}` : r], a.hr && ['Heart rate', a.hr + ' bpm'], a.rpe && ['Effort', `${a.rpe} of 10`]].filter(Boolean);
+  const on = sessionOf(a), r = rate(a), m = /^([\d:.]+)\s*(.*)$/.exec(r || ''), keys = [a.dist && ['Time', hms(a.dur)], r && [a.sport === 'run' ? 'Pace' : a.sport === 'row' ? 'Split' : a.sport === 'bike' ? 'Speed' : 'Pace', m ? `${m[1]} ${m[2]}` : r], a.hr && ['Heart rate', a.hr + ' bpm'], a.rpe && ['Effort', `${a.rpe} of 10`]].filter(Boolean);
   show(`<div class="body"><div class="row soft"><small>${date(a.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</small></div><h2 id="dlg-title" class="ttl">${icon(a.sport in SPORTS ? a.sport : 'other')}${esc(actTitle(a))}</h2>
     <span class="fig">${fig(actKey(a))}</span><div class="keys3">${keys.map(([k, v]) => `<div class="key"><b>${fig(v)}</b><span>${k}</span></div>`).join('')}</div>
-    ${a.notes ? `<p class="notes">${esc(a.notes)}</p>` : ''}<div class="actions"><button data-edit="${esc(a.id)}">Edit</button><button class="quiet push" data-act="close">Close</button></div></div>`);
+    ${on ? `<div class="note ok"><b>Planned</b><span>Completes ${esc(H.lower(on.title))} on ${date(on.date)}.</span><button data-unlink="${esc(a.id)}">Unlink</button></div>` : ''}
+    ${a.notes ? `<p class="notes">${esc(a.notes)}</p>` : ''}<div class="actions"><button data-edit="${esc(a.id)}">Edit</button>${linkable(a).length ? `<button data-linkcard="${esc(a.id)}">Link to a session</button>` : ''}<button class="quiet push" data-act="close">Close</button></div></div>`);
 }
 function logList() {
   const q = search.toLowerCase(), l = F.acts.filter(a => (!filter || a.sport === filter) && (!q || `${a.notes || ''} ${actTitle(a)} ${TYPES[a.type]} ${SPORTS[a.sport]}`.toLowerCase().includes(q)));
@@ -447,22 +489,33 @@ function logForm(arg) {
     if (sp === 'run' && dist / dur > 8) return fail('That is faster than world-record pace. Check the distance and time.');
     if (sp === 'row' && (dist / dur > 7 || dur / dist * 500 > 400)) return fail('That split does not look right. Distance is in metres, for example 2000.');
     if (hr && (hr < 40 || hr > 230)) return fail('Average heart rate should be between 40 and 230.');
-    const id = old ? old.id : newId(), planId = old ? old.planId : s ? s.id : undefined, before = F.fit;
-    const rec = { id, at: old ? old.at : Date.now(), sport: sp, date: d, type, dist, dur, rpe: +val('l-rpe'), notes: val('l-notes') };
-    if (hr) rec.hr = hr; if (pre && pre.start && pre.date === d) rec.start = pre.start; if (planId) rec.planId = planId;
-    dlg.close(); Store.set('a-' + id, rec);
+    const id = old ? old.id : newId(), before = F.fit;
+    let rec = { id, at: old ? old.at : Date.now(), sport: sp, date: d, type, dist, dur, rpe: +val('l-rpe'), notes: val('l-notes') };
+    if (hr) rec.hr = hr; if (pre && pre.start && pre.date === d) rec.start = pre.start;
+    let ask = null; const stays = old && old.date === d && old.sport === sp;
+    if (stays) {                                                           // same day and sport: whatever it completes, it still completes
+      for (const k of ['planId', 'planAlt', 'unplanned']) if (old[k]) rec[k] = old[k];
+      const on = sessionOf(old); if (on) rec = linked(rec, F.slots.find(x => x.id === on.id));
+    } else {                                                               // new, or edited to another day or sport: any old link is dropped
+      const m = E.matchPlan(F.slots, [...F.acts.filter(x => x.id !== id), rec]), chosen = s && F.slots.find(x => x.id === s.id && E.offers(x, rec)), hit = chosen || F.slots.find(x => m[x.id] && m[x.id].id === id);
+      if (chosen && E.differs(chosen, rec)) ask = chosen; else if (hit) rec = linked(rec, hit); else if (!old) ask = openSlot(rec, m);
+    }
+    if (!ask) dlg.close();
+    Store.set('a-' + id, rec);
     const now = F.fit[sp], was = before[sp];
     const better = now && was && now.from.date === d && (sp === 'run' ? now.value > was.value + 0.2 : now.value < was.value - 0.3);
-    toast(better ? `Saved. New best form, so your ${sp === 'run' ? 'paces' : 'splits'} have been updated.` : old ? 'Changes saved' : 'Activity saved');
+    const msg = better ? `Saved. New best form, so your ${sp === 'run' ? 'paces' : 'splits'} have been updated.` : old ? 'Changes saved' : 'Activity saved';
+    if (ask) askPlanned(id, ask.id, msg); else toast(msg);
   };
 }
 function sessionCard(id) {
   const s = F.plan.sessions.find(x => x.id === id); if (!s) return;
-  const a = F.m[id];
+  const a = F.m[id], near = a ? [] : F.acts.filter(x => x.date === s.date && linkable(x).some(y => y.id === id));
   const open = canMove(s) && F.plan.date > F.t;
   show(`<div class="body"><div class="row soft" style="gap:16px;margin-bottom:8px"><small>${date(s.date, { weekday: 'long', day: 'numeric', month: 'long' })}</small>${tag(s)}</div><h2 id="dlg-title">${esc(s.title)}, ${amount(s)}</h2>${steps(s)}
     ${s.was ? `<div class="note warn"><b>Eased</b><span>The plan had ${esc(H.lower(s.was))}. It comes back when your health log improves.</span><button data-act="health">Open health log</button></div>` : ''}
     ${a ? `<div class="note ok"><b>Done</b><span>${esc([fmtDist(a.sport, a.dist), hms(a.dur), rate(a)].filter(Boolean).join(', '))}</span></div>` : ''}
+    ${near.map(x => `<div class="note"><span>You logged ${esc(H.lower(actTitle(x)))}, ${actLine(x)}, that day. It is not linked.</span><button data-link="${esc(x.id)}" data-to="${esc(id)}">Link it</button></div>`).join('')}
     <details class="more"><summary>Why this session</summary><p>${esc(s.why)}</p></details>
     ${open ? `<div style="margin-top:12px">${field('s-date', 'Move to', `<input id="s-date" type="date" value="${s.date < F.t ? F.t : s.date}" min="${F.t}" max="${E.addDays(F.plan.date, -1)}">`)}<div id="s-warn" role="status"></div></div>` : ''}<p class="err" id="err" role="alert"></p>
     <div class="actions">${a ? `<button class="main" data-edit="${esc(a.id)}">Edit activity</button>` : s.date <= F.t && !s.rest ? `<button class="main" data-logsession="${esc(id)}">Log</button>` : ''}${open ? `<button data-move="${esc(id)}">Move</button><button data-skip="${esc(id)}">${s.skip ? 'Restore' : 'Skip'}</button>` : ''}<button data-act="close" class="quiet push">Close</button></div></div>`);
@@ -498,9 +551,9 @@ function easeSeam(sessions, kept) {
 function makePlan(o, p) {
   let { sessions, weeks } = E.buildPlan({ ...o, today: F.t }), kept = [];
   if (p && E.GOALS[p.goal].sport === E.GOALS[o.goal].sport) {
-    const s0 = weeks[0].start, same = p.goal === o.goal, doneToday = p.sessions.find(s => s.date === F.t && F.m[s.id]);
-    if (doneToday) sessions = sessions.filter(s => s.date !== F.t);
-    kept = p.sessions.filter(s => same && s.date < F.t || s === doneToday);
+    const s0 = weeks[0].start, same = p.goal === o.goal, doneToday = p.sessions.filter(s => s.date === F.t && F.m[s.id]);
+    if (doneToday.length) sessions = sessions.filter(s => s.date !== F.t);
+    kept = p.sessions.filter(s => same && s.date < F.t || doneToday.includes(s));
     if (same) weeks = [...p.weeks.filter(w => w.start < s0), ...weeks].map((w, i) => ({ ...w, n: i + 1 }));
   }
   return { goal: o.goal, date: o.date, target: o.target, days: o.days, longDay: o.longDay, cross: o.cross, vol: o.vol, style: o.style, created: F.t, sessions: [...kept, ...easeSeam(sessions, kept)], weeks };
@@ -620,7 +673,7 @@ function importForm() {
 }
 /* Put activities into `add`, skipping ones already logged or older than `since`. */
 function mergeNew(list, since, add) {
-  const byDay = {}, out = { count: 0, dup: 0, old: 0 };
+  const byDay = {}, out = { count: 0, dup: 0, old: 0, ids: [] };
   const logged = Store.acts.map(x => add['a-' + x.id] || x), waiting = Object.keys(add).filter(k => k.startsWith('a-') && !logged.includes(add[k])).map(k => add[k]);
   [...logged, ...waiting].forEach(x => (byDay[x.date] ||= []).push(x));
   for (const a of list) {
@@ -633,7 +686,7 @@ function mergeNew(list, since, add) {
       continue;
     }
     const id = newId(), rec = { id, at: Date.now(), type: a.sport === 'run' && a.dist >= 16000 ? 'long' : 'easy', ...a };
-    add['a-' + id] = rec; (byDay[a.date] ||= []).push(rec); out.count++;
+    add['a-' + id] = rec; (byDay[a.date] ||= []).push(rec); out.count++; out.ids.push(id);
   }
   return out;
 }
@@ -654,10 +707,10 @@ function stravaForm() {
       : `<p><b>${found.count} new</b>${found.dup ? `, ${found.dup} already in your log` : ''}</p><ul class="list" style="max-height:260px;overflow:auto">${fresh.slice(0, 50).map(a => `<li style="padding:8px 0" class="row between"><span>${dot(a.sport)}${esc(a.notes || SPORTS[a.sport])}<small class="soft" style="display:block">${SPORTS[a.sport]}, ${date(a.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small></span><span class="num">${[fmtDist(a.sport, a.dist), hms(a.dur)].filter(Boolean).join(', ')}</span></li>`).join('')}</ul>${fresh.length > 50 ? `<p class="soft">and ${fresh.length - 50} more</p>` : ''}`;
   };
   dlg.oninput = upd; $('#v-text').focus();
-  $('#f-strava').onsubmit = e => { e.preventDefault(); if (!found.count) return; dlg.close(); Store.setMany(add); toast(`${found.count} ${found.count === 1 ? 'activity' : 'activities'} added from Strava. Mark any races as Race so they set your paces.`); };
+  $('#f-strava').onsubmit = e => { e.preventDefault(); if (!found.count) return; dlg.close(); const left = linkNew(add, found.ids); Store.setMany(add); toast(`${found.count} ${found.count === 1 ? 'activity' : 'activities'} added from Strava.${left} Mark any races as Race so they set your paces.`); };
 }
 async function importFiles(files) {
-  const since = E.addDays(F.t, -(+val('i-since') || 365)), add = {}, bad = []; let count = 0, dup = 0, old = 0, prof = null;
+  const since = E.addDays(F.t, -(+val('i-since') || 365)), add = {}, bad = [], ids = []; let count = 0, dup = 0, old = 0, prof = null;
   const say = m => { const o = $('#i-out'); if (o) o.textContent = m; };
   for (const f of files) {
     try {
@@ -669,15 +722,16 @@ async function importFiles(files) {
         const r = await (/zip$/i.test(f.name) ? Importers.parseZip : Importers.parseApple)(f, progress); list = r.list;
         if ((r.age >= 10 && r.age <= 100 && !Store.profile.age) || (r.restHr && !Store.profile.restHr)) prof = { ...Store.profile, ...(r.age >= 10 && r.age <= 100 && !Store.profile.age ? { age: r.age } : {}), ...(r.restHr && !Store.profile.restHr ? { restHr: r.restHr } : {}) };
       } else list = Importers.parseFile(f.name, await f.text());
-      const m = mergeNew(list, since, add); count += m.count; dup += m.dup; old += m.old;
+      const m = mergeNew(list, since, add); count += m.count; ids.push(...m.ids); dup += m.dup; old += m.old;
     } catch (e) { bad.push(f.name); }
   }
   if (prof && !add.profile) add.profile = prof;
+  const left = linkNew(add, ids);
   if (Object.keys(add).length) Store.setMany(add);
   const msg = [`${count} ${count === 1 ? 'activity' : 'activities'} imported`, dup && `${dup} already in your log`, old && `${old} older ones left out`, bad.length && `could not read ${bad.join(', ')}`].filter(Boolean).join('; ') + '.';
   if (bad.length && $('#i-out')) return say(msg + ' Check the file is one of the types above.');
   if (dlg.open) dlg.close();
-  toast(msg + (count ? ' Mark any races as Race so they set your paces.' : ''));
+  toast(msg + left + (count ? ' Mark any races as Race so they set your paces.' : ''));
 }
 /* Save a generated file: through the host when it is a Claude artifact, otherwise as an ordinary download. */
 async function saveFile(filename, data, mime, done) {
@@ -840,6 +894,10 @@ document.addEventListener('click', e => {
   if (b.id === 'profile-btn') profileForm();
   else if (d.act) ACTS[d.act]();
   else if (d.activity) activityCard(d.activity);
+  else if (d.link) { const undo = linkTo(d.link, d.to); dlg.close(); if (undo) setTimeout(() => toast('Linked to your planned session', undo), 60); }
+  else if (d.extra) { const a = F.acts.find(x => x.id === d.extra); if (a) Store.set('a-' + a.id, { ...unlinked(a), unplanned: true }); dlg.close(); }
+  else if (d.unlink) { const a = F.acts.find(x => x.id === d.unlink); dlg.close(); Store.set('a-' + a.id, { ...unlinked(a), unplanned: true }); toast('Unlinked. The session is open again.', () => Store.set('a-' + a.id, a)); }
+  else if (d.linkcard) linkCard(d.linkcard);
   else if (d.edit) logForm({ edit: d.edit });
   else if (d.logsession) logForm({ session: d.logsession });
   else if (d.copy) { const i = $('#' + d.copy); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).then(() => { b.textContent = 'Copied'; }, () => { b.textContent = 'Selected'; }); }
@@ -935,10 +993,10 @@ function receive() {
   if (!got.length) return toast('The Shortcut sent no workout. Check its Text step.');
   const m2 = mergeNew(Importers.clean(got.filter(x => x.sure).map(x => x.a)), '2000-01-01', add), ask = got.find(x => !x.sure && !Store.acts.some(y => x.a.dur && Importers.isDuplicate(x.a, y)));
   if (Object.keys(add).length) {
-    const undo = {}; Object.keys(add).forEach(k => { undo[k] = Store.acts.find(x => 'a-' + x.id === k) || null; });
+    const left = linkNew(add, m2.ids), undo = {}; Object.keys(add).forEach(k => { undo[k] = Store.acts.find(x => 'a-' + x.id === k) || null; });
     const one = m2.count === 1 && Object.values(add).find(x => undo['a-' + x.id] === null);
     Store.setMany(add);
-    if (m2.count) toast(one ? `Added ${SPORTS[one.sport].toLowerCase()}: ${[fmtDist(one.sport, one.dist), hms(one.dur)].filter(Boolean).join(', ')}` : `${m2.count} workouts added`, () => Store.setMany(undo));
+    if (m2.count) toast(one ? `Added ${SPORTS[one.sport].toLowerCase()}: ${[fmtDist(one.sport, one.dist), hms(one.dur)].filter(Boolean).join(', ')}.${left}` : `${m2.count} workouts added.${left}`, () => Store.setMany(undo));
   }
   if (ask) { if (dlg.open) dlg.close(); logForm({ pre: ask.a }); } else if (!m2.count) toast('Already in your log');
 }

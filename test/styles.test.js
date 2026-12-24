@@ -15,9 +15,11 @@ const early = w => w.phase !== 'taper' && w.phase !== 'race';
 
 const twoDay = o => o.days.length === 2;
 const starter = o => o.vol < (E.GOALS[o.goal].sport === 'run' ? 12 : 60);
+/* Ids differ in every plan by design, so compare with the numbering used when the fingerprint below was taken. */
+const plain = p => JSON.stringify({ ...p, sessions: p.sessions.map((s, i) => ({ ...s, id: s.race ? `race-${s.date}` : `${s.date}-${i}` })) });
 test('Balanced is unchanged except for new starters and two-day plans: same output as the engine before styles were added', () => {
   const h = crypto.createHash('sha256');
-  for (const o of cases) { const p = JSON.stringify(E.buildPlan(o)); if (!starter(o) && !twoDay(o)) h.update(p); for (const style of ['balanced', 'nonsense', 'constructor', null]) assert.equal(JSON.stringify(E.buildPlan({ ...o, style })), p); }
+  for (const o of cases) { const p = plain(E.buildPlan(o)); if (!starter(o) && !twoDay(o)) h.update(p); for (const style of ['balanced', 'nonsense', 'constructor', null]) assert.equal(plain(E.buildPlan({ ...o, style })), p); }
   assert.equal(h.digest('hex'), '45adebbe05a5e78487b8107955697e025558c43c9a5432229843344c6503d2c2');
 });
 test('every session has a length, and hard and long days are never back to back', () => each((p, base, o, st, id) => {

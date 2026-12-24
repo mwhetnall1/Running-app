@@ -399,6 +399,23 @@ function fitVolume(make, km, asIs) {
   return best;
 }
 
+/* A fresh prefix for every plan built, so a session's id is never used again after a rebuild or a change of goal.
+   Plans saved before this used '<date>-<number>', which was reused. They keep those ids and still work. */
+function planKey() {
+  const c = root.crypto, r = c && c.getRandomValues ? [...c.getRandomValues(new Uint32Array(3))] : [0, 0, 0].map(() => Math.random() * 2 ** 32 >>> 0);
+  return `p${Date.now().toString(36)}${r.map(x => x.toString(36).padStart(7, '0')).join('')}`;
+}
+/* Older plans could hold the same id twice: a session moved, done and kept, then its id given out again. The first one keeps it. */
+function distinctIds(plan) {
+  const seen = new Set(), all = new Set(plan.sessions.map(s => s.id));
+  if (all.size === plan.sessions.length) return plan;
+  return { ...plan, sessions: plan.sessions.map(s => {
+    let id = s.id;
+    if (seen.has(id)) { let n = 2; while (all.has(id = `${s.id}~${n}`)) n++; all.add(id); }
+    seen.add(id); return id === s.id ? s : { ...s, id };
+  }) };
+}
+
 /* ---------- plan ----------
    o: {goal, date, days:[0-6], longDay, vol, longest, fit, cross (sport or ''), today, style ('balanced' if missing)} */
 function buildPlan(o) {
@@ -427,11 +444,11 @@ function buildPlan(o) {
   const maxLong = run ? Math.min(g.long, g.longMin * 60 / paces.long[0]) : g.long;
   const share = nDays <= 3 ? 0.55 : o.goal === 'marathon' ? 0.42 : 0.35;
 
-  const sessions = [], weeks = [];
+  const sessions = [], weeks = [], key = planKey();
   let level = v0, sinceCut = 0, cuts = 0, peak = v0, turns = 0;
   const add = (date, wk, s) => {
     const size = s.sport && s.sport !== g.sport ? { dur: s.dur } : run ? sizeRun(s.steps, paces) : sizeRow(s.steps);
-    sessions.push({ id: `${date}-${sessions.length}`, date, wk, sport: g.sport, ...s, ...size });
+    sessions.push({ id: `${key}-${sessions.length}`, date, wk, sport: g.sport, ...s, ...size });
   };
   const easySteps = amt => run ? [{ d: roundTo(amt, 0.5) * 1000, z: 'easy', label: 'Easy, able to chat' }]
     : [{ t: roundTo(amt, 5) * 60, z: 'ut2', label: 'Steady, able to chat' }];
@@ -542,7 +559,7 @@ function buildPlan(o) {
     if (!taper) longs.push(L);
     if (addDays(wkStart, 6) >= today) weeks.push({ n: i + 1, start: wkStart, phase, cut });
   }
-  sessions.push({ id: `race-${o.date}`, date: o.date, wk: nWeeks, sport: g.sport, title: `${g.name} race day`, kind: 'race', dist: g.dist, dur: 0, race: true, why: 'Start a touch slower than goal pace, settle, then finish strong.', steps: [{ d: g.dist, z: 'race', label: 'Goal pace' }] });
+  sessions.push({ id: `${key}-race`, date: o.date, wk: nWeeks, sport: g.sport, title: `${g.name} race day`, kind: 'race', dist: g.dist, dur: 0, race: true, why: 'Start a touch slower than goal pace, settle, then finish strong.', steps: [{ d: g.dist, z: 'race', label: 'Goal pace' }] });
   // Volume per week as it actually came out
   for (const w of weeks) {
     const ss = sessions.filter(s => s.wk === w.n && s.sport === g.sport && !s.race);
@@ -552,13 +569,32 @@ function buildPlan(o) {
 }
 
 /* ---------- plan against log ---------- */
-/* Pair each logged activity with at most one planned session: explicit link first, then same day and sport. */
+/* A session may carry `as`: the version the health log turned it into, perhaps in another sport (see Health.withOffers).
+   An activity may carry planId (the session it completes), planAlt (that session offered this other sport when it was logged)
+   and unplanned (the person said it was not a planned session). */
+const offers = (s, a) => a.sport === s.sport || !!(s.as && !s.as.rest && a.sport === s.as.sport) || !!(a.planAlt && a.planId === s.id);
+/* Is this clearly not the session? Judged on size, and on effort where the person gave one: imports have no effort and a guessed type. */
+function unlike(s, a) {
+  const all = a.type === 'race' || a.type === 'test', hard = ['steady', 'threshold', 'hard', 'race'].includes(s.kind);
+  if (a.rpe && hard && (a.type === 'easy' || a.type === 'long') && a.rpe <= 4) return true;
+  if (a.rpe && !hard && s.kind && (all || a.type === 'workout' && a.rpe >= 6)) return true;
+  if (s.race) return !(Math.abs((a.dist || 0) / s.dist - 1) <= 0.1);
+  const main = s.test && all && s.steps.find(x => x.z === 'max');          // a test is logged without its warm-up
+  if (main && Math.abs((a.dist || 0) / main.d - 1) <= 0.1) return false;
+  const size = s.sport === 'run' && s.dist && a.dist ? a.dist / s.dist : s.dur ? a.dur / s.dur : 1;
+  return size < (a.rpe && hard && a.type === 'workout' ? 0.4 : 2 / 3) || size > 1.5;   // hard sessions are often logged without warm-up and rests
+}
+const differs = (s, a) => [s, s.as].filter(v => v && !v.rest && v.sport === a.sport).every(v => unlike(v, a));
+/* The version of a completed session the person actually did: as planned, or the one the health log offered. */
+const doneAs = (s, a) => s.as && !s.as.rest && a.sport === s.as.sport && (a.sport !== s.sport || (unlike(s, a) && !unlike(s.as, a))) ? s.as : s;
+/* Pair each logged activity with at most one planned session: explicit link first, then same day and sport unless it clearly differs.
+   A link never counts in a sport the session did not offer. */
 function matchPlan(sessions, acts) {
-  const out = {}, used = new Set(), ids = new Set(sessions.map(s => s.id));
-  for (const s of sessions) { const a = acts.find(x => x.planId === s.id); if (a) { out[s.id] = a; used.add(a.id); } }
+  const out = {}, used = new Set(), byId = new Map(sessions.map(s => [s.id, s]));
+  for (const a of acts) { const s = a.planId && byId.get(a.planId); if (s && offers(s, a)) { used.add(a.id); out[s.id] ||= a; } }
   for (const s of sessions) {
     if (out[s.id]) continue;
-    const a = acts.filter(x => !used.has(x.id) && !ids.has(x.planId) && x.date === s.date && x.sport === s.sport).sort((x, y) => y.dur - x.dur)[0];
+    const a = acts.filter(x => !used.has(x.id) && !x.unplanned && x.date === s.date && offers(s, x) && !differs(s, x)).sort((x, y) => y.dur - x.dur)[0];
     if (a) { out[s.id] = a; used.add(a.id); }
   }
   return out;
@@ -568,7 +604,7 @@ function advice(o) {
   const { plan, acts, profile, today } = o, notes = [], off = o.off || (() => false);   // off(date): injured or ill that day
   const recent = acts.filter(a => a.date > addDays(today, -14) && a.date <= today);
   if (plan) {
-    const m = matchPlan(plan.sessions, acts), g = GOALS[plan.goal];
+    const m = o.m || matchPlan(plan.sessions, acts), g = GOALS[plan.goal];
     const due = plan.sessions.filter(s => s.date < today && s.date >= addDays(today, -14) && !s.race && !off(s.date));
     const done = due.filter(s => m[s.id]);
     if (due.length >= 4 && done.length / due.length < 0.6) notes.push({ level: 'warn', rebuild: true, text: `You completed ${done.length} of ${due.length} planned sessions in the last two weeks. Rebuild the plan from your real training rather than cramming the missed ones.` });
@@ -586,7 +622,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, pickHardDays, styleOf, buildPlan, matchPlan, advice };
+const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -80,7 +80,7 @@ window.Store = {
   set, setMany,
   refresh() { if (!hosted) read(); },
   get profile() { return (sample || docs).profile || {}; },
-  get plan() { return (sample || docs).plan || null; },
+  get plan() { const p = (sample || docs).plan; return p ? Engine.distinctIds(p) : null; },
   get acts() {
     const d = sample || docs;
     return Object.keys(d).filter(k => k.startsWith('a-')).map(k => d[k]).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0));
