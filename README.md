@@ -18,6 +18,7 @@ All routes are free. The app shows the steps under **Log > Import**.
 | From | File |
 |---|---|
 | Apple Watch, Apple Fitness | `export.zip` from the iPhone Health app. Read on your device; only workouts, average resting heart rate and age are kept |
+| Apple Watch, new workouts | An iPhone Shortcut that opens `#add=...` when a workout ends. See below |
 | Strava, regular top-ups | **Log > Sync from Strava**: copy your My Activities page and paste it. No heart rate, since that page does not show it |
 | Strava, full history | The archive zip Strava emails you, or its `activities.csv` |
 | Garmin, Coros, Polar, Suunto and others | TCX or GPX |
@@ -25,6 +26,19 @@ All routes are free. The app shows the steps under **Log > Import**.
 Strava has required a paid subscription for any use of its API since June 2026, so automatic syncing is not offered.
 
 Importing again skips workouts already in the log. A website cannot read Apple Health live: Apple only allows that for apps installed from the App Store. **Plan > Add to calendar** puts sessions on an iPhone and Apple Watch calendar.
+
+### iPhone Shortcut
+
+Needs the app at its own web address, such as GitHub Pages. Steps are under **Log > Import > Add new workouts automatically**.
+
+The Shortcut opens `https://<address>/#add=` followed by URL-encoded text, one workout per line:
+
+```
+type | start | duration | distance | heart rate
+Outdoor Run | 2026-06-03T07:12:00+01:00 | 45:12 | 8.02 km | 148
+```
+
+Complete workouts are saved with an Undo. If a unit or detail is missing, the form opens to check first. `#add=test` checks the link without adding anything. The part after `#` stays on the phone and is never sent to the web server.
 
 ## Tests
 

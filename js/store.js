@@ -19,6 +19,7 @@ function setStatus(s) { if (s !== status) { status = s; notify(); } }
 
 function set(id, data) { setMany({ [id]: data }); }
 function setMany(changes) {
+  if (!sample && !hosted) read();                                         // another tab may have saved since: start from what is stored
   const target = sample || docs;
   for (const id in changes) {
     if (changes[id] === null) delete target[id]; else target[id] = changes[id];
@@ -77,6 +78,7 @@ window.Store = {
     window.addEventListener('storage', e => { if (e.key === KEY && !hosted) { read(); notify(); } });
   },
   set, setMany,
+  refresh() { if (!hosted) read(); },
   get profile() { return (sample || docs).profile || {}; },
   get plan() { return (sample || docs).plan || null; },
   get acts() {

@@ -204,6 +204,38 @@ async function parseApple(file, onProgress) {
   const r = scan.result(); return { ...r, list: clean(r.list) };
 }
 
+/* ---------- workouts sent in the address by an iPhone Shortcut ----------
+   One workout per line: type | start | duration | distance | heart rate. Shortcuts words these differently by
+   iOS version and region, so units are read when present and worked out when not. `sure` is false when anything
+   was worked out or is missing, and the app then asks before saving. */
+function parseShared(text, now) {
+  const num = s => { const m = /\d[\d.,]*/.exec(s || ''); if (!m) return 0; let v = m[0].replace(/[.,]$/, ''); v = /,\d{3}(\D|$)/.test(v) || /\./.test(v) ? v.replace(/,/g, '') : v.replace(',', '.'); return parseFloat(v) || 0; };
+  return text.split(/[\r\n]+/).filter(l => l.trim()).slice(0, 50).map(line => {
+    const [type = '', when = '', time = '', far = '', beat = ''] = line.split('|').map(x => x.replace(/[\u00a0\u202f]/g, ' ').trim());
+    const sport = sportOf(type); let sure = !!type && !!time;
+    let dist = 0, du = (/[a-z]+\.?$/i.exec(far) || [''])[0].toLowerCase();
+    if (far) {
+      const unit = /^(km|kilomet)/.test(du) ? 1000 : /^mi/.test(du) ? 1609.344 : /^(m$|met)/.test(du) ? 1 : /^(yd|yard)/.test(du) ? 0.9144 : 0, v = num(far);
+      dist = v * (unit || (v >= 100 ? 1 : 1000)); if (!unit && v) sure = false;
+    }
+    let dur = 0; const words = time.toLowerCase().replace(/,\s+|\band\b/g, ' '), parts = [...words.matchAll(/(\d[\d.,]*)\s*(h|m|s)[a-z]*\.?/g)];
+    if (/^\d+(:\d\d){1,2}([.,]\d+)?$/.test(words)) dur = words.replace(/[.,]\d+$/, '').split(':').reduce((a, b) => a * 60 + +b, 0);
+    else if (parts.length) dur = parts.reduce((t, m) => t + num(m[1]) * { h: 3600, m: 60, s: 1 }[m[2]], 0);
+    else if (num(words)) {                                                 // a bare number: seconds if the speed is then believable, else minutes
+      const v = num(words), top = { run: 6.5, row: 6.5, swim: 2.2, bike: 20 }[sport]; sure = false;
+      dur = (dist && top ? dist / v <= top : v >= 300) ? v : v * 60;
+    }
+    const iso = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/.exec(when); let start = iso ? Date.parse(when.replace(' ', 'T').replace(/ /g, '').replace(/([+-]\d\d)(\d\d)$/, '$1:$2')) : NaN;
+    let date = iso ? when.slice(0, 10) : '';
+    if (!iso || !Number.isFinite(start) || start > now + 60000) { start = undefined; date = localDate(now - dur * 1000); if (when) sure = false; }
+    const hr = Math.round(num(beat)), speed = dur ? dist / dur : 0;
+    if ((!dist && ['run', 'row', 'bike', 'swim'].includes(sport)) || speed > { run: 7, row: 7, swim: 2.5, bike: 22, other: 22 }[sport] || dur < 60 || dur >= 172800) sure = false;
+    const a = { sport, date, dist: Math.round(dist), dur: Math.round(dur), notes: type.slice(0, 80) };
+    if (start) a.start = start; if (hr >= 40 && hr <= 230) a.hr = hr;
+    return { a, sure };
+  });
+}
+
 /* A zip is either Strava's export, which holds activities.csv, or Apple Health's. */
 async function parseZip(file, onProgress) {
   const csv = await unzip(file, n => /(^|\/)activities\.csv$/i.test(n));
@@ -231,7 +263,7 @@ function isDuplicate(a, b) {
   if (a.start && b.start) return Math.abs(a.start - b.start) < 180000;
   return a.date === b.date && Math.abs(a.dur - b.dur) <= 0.1 * b.dur + 30 && Math.abs((a.dist || 0) - (b.dist || 0)) <= 0.06 * (b.dist || 0) + 50;
 }
-const api = { parseFile, parseApple, parseZip, parseStravaPage, appleScanner, isDuplicate, sportOf, clean };
+const api = { parseFile, parseApple, parseZip, parseStravaPage, parseShared, appleScanner, isDuplicate, sportOf, clean };
 root.Importers = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

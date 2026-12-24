@@ -288,8 +288,8 @@ const fromM = (m, s) => dUnit(s) === 'm' ? Math.round(m) : +(m / (miles() ? MI :
 
 function logForm(arg) {
   const old = arg && arg.edit && F.acts.find(a => a.id === arg.edit), s = arg && arg.session && F.plan && F.plan.sessions.find(x => x.id === arg.session);
-  const a = old || (s ? { sport: s.sport, date: s.date > F.t ? F.t : s.date, dist: s.test ? s.steps.find(x => x.z === 'max').d : s.sport === 'run' || s.race ? s.dist : 0, type: s.race ? 'race' : s.test ? 'test' : s.kind === 'long' ? 'long' : s.kind === 'easy' ? 'easy' : 'workout', rpe: s.race ? 10 : s.test ? 10 : { easy: 3, long: 4, steady: 6, threshold: 7, hard: 8 }[s.kind] } : { sport: F.acts[0] ? F.acts[0].sport : 'run', date: '', type: 'easy', rpe: 3 });
-  show(`<form id="f-log" novalidate><h2 id="dlg-title">${old ? 'Edit activity' : s ? 'Log: ' + esc(s.title.toLowerCase()) : 'Log an activity'}</h2><div class="fields">
+  const pre = arg && arg.pre, a = old || (pre ? { type: 'easy', rpe: 3, ...pre } : s ? { sport: s.sport, date: s.date > F.t ? F.t : s.date, dist: s.test ? s.steps.find(x => x.z === 'max').d : s.sport === 'run' || s.race ? s.dist : 0, type: s.race ? 'race' : s.test ? 'test' : s.kind === 'long' ? 'long' : s.kind === 'easy' ? 'easy' : 'workout', rpe: s.race ? 10 : s.test ? 10 : { easy: 3, long: 4, steady: 6, threshold: 7, hard: 8 }[s.kind] } : { sport: F.acts[0] ? F.acts[0].sport : 'run', date: '', type: 'easy', rpe: 3 });
+  show(`<form id="f-log" novalidate><h2 id="dlg-title">${old ? 'Edit activity' : pre ? 'Check this workout' : s ? 'Log: ' + esc(s.title.toLowerCase()) : 'Log an activity'}</h2>${pre ? '<p class="soft">Sent from your iPhone. Some details were missing or had no units, so check them before saving.</p>' : ''}<div class="fields">
     <fieldset class="full"><legend>Sport</legend><div class="chips">${Object.keys(SPORTS).map(k => `<label><input type="radio" id="l-sport-${k}" name="sport" value="${k}" ${k === a.sport ? 'checked' : ''}><span>${SPORTS[k]}</span></label>`).join('')}</div></fieldset>
     ${field('l-date', 'Date', `<input id="l-date" type="date" value="${a.date || F.t}">`)}
     ${field('l-type', 'Type', `<select id="l-type">${options(TYPES, a.type)}</select>`)}
@@ -322,7 +322,7 @@ function logForm(arg) {
     if (hr && (hr < 40 || hr > 230)) return fail('Average heart rate should be between 40 and 230.');
     const id = old ? old.id : newId(), planId = old ? old.planId : s ? s.id : undefined, before = F.fit;
     const rec = { id, at: old ? old.at : Date.now(), sport: sp, date: d, type, dist, dur, rpe: +val('l-rpe'), notes: val('l-notes') };
-    if (hr) rec.hr = hr; if (planId) rec.planId = planId;
+    if (hr) rec.hr = hr; if (pre && pre.start && pre.date === d) rec.start = pre.start; if (planId) rec.planId = planId;
     dlg.close(); Store.set('a-' + id, rec);
     const now = F.fit[sp], was = before[sp];
     const better = now && was && now.from.date === d && (sp === 'run' ? now.value > was.value + 0.2 : now.value < was.value - 0.3);
@@ -430,7 +430,7 @@ const FREE_ROUTES = [                                                      // St
 ];
 function importForm() {
   show(`<div class="body"><h2 id="dlg-title">Import workouts</h2><p class="soft">Import again whenever you like. Workouts you already have are skipped.</p>
-    ${FREE_ROUTES.map(([t, st, note], i) => `<details class="wk" ${i ? '' : 'open'}><summary><b>${t}</b></summary><ol class="how">${st.map(x => `<li>${x}</li>`).join('')}</ol>${note ? `<p class="soft" style="margin-bottom:14px">${note}</p>` : ''}</details>`).join('')}
+    ${FREE_ROUTES.map(([t, st, note], i) => `<details class="wk" ${i ? '' : 'open'}><summary><b>${t}</b></summary><ol class="how">${st.map(x => `<li>${x}</li>`).join('')}</ol>${note ? `<p class="soft" style="margin-bottom:14px">${note}</p>` : ''}${i ? '' : '<p style="margin-bottom:14px"><button data-act="shortcut">Add new workouts automatically</button></p>'}</details>`).join('')}
     <div style="margin-top:16px">${field('i-since', 'How far back', `<select id="i-since">${options([['365', 'Last 12 months'], ['120', 'Last 4 months'], ['30', 'Last month'], ['36500', 'Everything']], '365')}</select>`)}</div>
     <p id="i-out" class="soft" role="status" style="margin-top:14px"></p>
     <div class="actions"><button class="main" data-act="pick">Choose files</button><button data-act="close">Cancel</button></div></div>`);
@@ -613,7 +613,7 @@ function toast(msg, undo) {
   el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, undo ? 9000 : 5000);
 }
 const ACTS = {
-  goal: goalForm, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
+  goal: goalForm, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, shortcut: shortcutForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
   injury: () => healthForm({ kind: 'injury' }), illness: () => healthForm({ kind: 'illness' }), condition: () => healthForm({ kind: 'condition' }),
   more: () => { shown += 100; $('#log-list').innerHTML = logList(); },
   sample: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData()); location.hash = '#today'; }, endsample: () => Store.endSample(),
@@ -625,6 +625,7 @@ document.addEventListener('click', e => {
   else if (d.act) ACTS[d.act]();
   else if (d.edit) logForm({ edit: d.edit });
   else if (d.logsession) logForm({ session: d.logsession });
+  else if (d.copy) { const i = $('#' + d.copy); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).then(() => { b.textContent = 'Copied'; }, () => { b.textContent = 'Selected'; }); }
   else if (d.check) checkForm(d.check);
   else if (d.health) healthForm({ id: d.health });
   else if (d.heal) { const r = F.health.find(x => x.id === d.heal); Store.set('h-' + r.id, { ...r, end: E.addDays(F.t, -1) < r.start ? r.start : E.addDays(F.t, -1), closed: true }); toast(r.kind === 'illness' ? 'Glad you are better. The first few days back stay easy after a fever.' : 'Marked as recovered. If you missed more than a week, rebuild your plan from what you do now.', () => Store.set('h-' + r.id, r)); }
@@ -659,13 +660,44 @@ function render() {
   if (r !== lastRoute) { scrollTo(0, 0); lastRoute = r; }
   drawCharts();
 }
-addEventListener('hashchange', render);
+/* A Shortcut opens the page at #add=<workouts>. Complete ones are saved with an Undo; anything unclear opens the form. */
+function receive() {
+  const m = /^#add=(.*)$/s.exec(location.hash); if (!m) return;
+  history.replaceState(null, '', '#log');                                  // so a reload does not send it twice
+  let text; try { text = decodeURIComponent(m[1]); } catch (e) { text = m[1]; }
+  if (Store.isSample) Store.endSample(); Store.refresh(); render();
+  if (/^\s*test\s*$/i.test(text)) return toast('The link works. Nothing was added.');
+  const got = Importers.parseShared(text, Date.now()), add = {};
+  if (!got.length) return toast('The Shortcut sent no workout. Check its Text step.');
+  const m2 = mergeNew(Importers.clean(got.filter(x => x.sure).map(x => x.a)), '2000-01-01', add), ask = got.find(x => !x.sure && !Store.acts.some(y => x.a.dur && Importers.isDuplicate(x.a, y)));
+  if (Object.keys(add).length) {
+    const undo = {}; Object.keys(add).forEach(k => { undo[k] = Store.acts.find(x => 'a-' + x.id === k) || null; });
+    const one = m2.count === 1 && Object.values(add).find(x => undo['a-' + x.id] === null);
+    Store.setMany(add);
+    if (m2.count) toast(one ? `Added ${SPORTS[one.sport].toLowerCase()}: ${[fmtDist(one.sport, one.dist), hms(one.dur)].filter(Boolean).join(', ')}` : `${m2.count} workouts added`, () => Store.setMany(undo));
+  }
+  if (ask) { if (dlg.open) dlg.close(); logForm({ pre: ask.a }); } else if (!m2.count) toast('Already in your log');
+}
+function shortcutForm() {
+  const web = !Store.hosted && /^https?:/.test(location.protocol), url = location.href.split('#')[0] + '#add=';
+  const copy = (id, label, v) => `<label class="f" for="${id}">${label}<span class="row" style="flex-wrap:nowrap"><input id="${id}" readonly value="${esc(v)}" style="flex:1;min-width:0"><button type="button" data-copy="${id}">Copy</button></span></label>`;
+  show(`<div class="body"><h2 id="dlg-title">Add Apple Watch workouts automatically</h2>${web ? `
+    <p class="soft">When a workout ends, your iPhone opens Lane One and adds it. Free, and set up once on your iPhone.</p>
+    <h3 style="margin-top:20px">1. Test the link</h3><ol class="how"><li>In the <b>Shortcuts</b> app, tap <b>+</b> and name the shortcut <b>Send to Lane One</b>.</li><li>Add the action <b>Open URLs</b> and paste the link below, then type <b>test</b> on the end.</li><li>Run it. Lane One should say the link works.</li></ol>${copy('k-url', 'Your link', url)}
+    <h3 style="margin-top:20px">2. Send the workout</h3><ol class="how"><li>Install the free <b>Actions</b> app by Sindre Sorhus from the App Store. It needs iOS 26 or later.</li><li>Above Open URLs, add <b>Find Workout</b>. Set it to the newest one, limit 1.</li><li>Add <b>Format Date</b> for the workout's start date. Choose <b>ISO 8601</b> and include the time.</li><li>Add <b>Text</b>. Paste the line below, then replace each word with that detail of the workout. Use the formatted date for start. Leave a gap between the bars for anything not offered.</li><li>Add <b>URL Encode</b> for that text.</li><li>In Open URLs, replace <b>test</b> with the encoded text. Run it and allow access to Health.</li></ol>${copy('k-line', 'Text line', 'type | start | duration | distance | heart rate')}
+    <h3 style="margin-top:20px">3. Make it automatic</h3><ol class="how"><li>In Shortcuts, open <b>Automation</b> and add <b>Apple Watch Workout</b>.</li><li>Choose any workout and <b>Ends</b>, then set it to run without asking.</li><li>Add <b>Wait</b> for 30 seconds, then <b>Run Shortcut</b>: Send to Lane One.</li></ol>
+    <details class="wk"><summary><b>If you cannot use the Actions app</b></summary><p class="soft" style="margin:0 0 14px">Skip part 2. Make one automation per sport that opens your link with the sport on the end, such as <b>Running</b>. Lane One opens with the sport and date filled in, and you add time and distance.</p></details>
+    <details class="wk"><summary><b>If something goes wrong</b></summary><ul class="how"><li>Nothing opens: unlock your iPhone, or run the shortcut by hand. Running it twice does not add a workout twice.</li><li>The wrong details: Lane One asks you to check anything it is unsure of. You can also press Undo.</li><li>Workouts go to the Safari version. A Home Screen icon keeps a separate log, so use a Safari bookmark instead.</li><li>Safari can clear a site you have not touched for a week, so back up from the Log page now and then.</li></ul></details>`
+    : '<p style="margin-top:10px">An iPhone Shortcut can send each workout to Lane One as it ends, but only when Lane One has its own web address. Open this page on that version, on your iPhone, for the steps.</p><p style="margin-top:10px">Here, use the Apple Health export instead.</p>'}
+    <div class="actions"><button data-act="close">Close</button><button class="quiet push" data-act="import">Back to import</button></div></div>`);
+}
+addEventListener('hashchange', () => { if (location.hash.startsWith('#add=')) receive(); else render(); });
 let wasW = innerWidth; addEventListener('resize', () => { if (innerWidth !== wasW) { wasW = innerWidth; drawCharts(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && F.t !== today()) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { Store.refresh(); if (!dlg.open || F.t !== today()) render(); } });
 
 /* ---------- start ---------- */
 function start(saved) {
-  Store.init(render); render();
+  Store.init(render); render(); receive();
   if (saved && saved.form) {                                               // the page was updated while a form was open: put it back
     const f = { log: logForm, goal: goalForm, profile: profileForm, health: healthForm, check: checkForm, strava: stravaForm }[saved.form.name];
     const put = ticks => (saved.vals || []).forEach(([id, v]) => { const el = document.getElementById(id); if (el && (typeof v === 'boolean' || !ticks)) el[typeof v === 'boolean' ? 'checked' : 'value'] = v; });
@@ -679,5 +711,6 @@ if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
 if (!Store.hosted && /^http/.test(location.protocol)) {                    // ordinary website: installable, and works offline
   document.head.append(Object.assign(document.createElement('link'), { rel: 'manifest', href: 'manifest.webmanifest' }));
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // ask the browser not to clear the log
 }
 })();

@@ -51,3 +51,20 @@ test('pasted Strava page: day and month order comes from weekdays, then neighbou
   assert.equal(I.parseStravaPage('Run\t3/6/2026\tx\t30:00\t5,5 km', '2026-12-24')[0].dist, 5500);
   assert.deepEqual(I.parseStravaPage('hello\nMay 1:20 nothing here', '2026-12-24'), []);
 });
+
+test('workouts sent by an iPhone Shortcut', () => {
+  const now = Date.parse('2026-06-03T09:00:00Z'), one = t => I.parseShared(t, now)[0];
+  const full = one('Outdoor Run | 2026-06-03T07:12:00+01:00 | 45:12 | 8.02 km | 148.4 count/min');
+  assert.deepEqual(full, { sure: true, a: { sport: 'run', date: '2026-06-03', dist: 8020, dur: 2712, notes: 'Outdoor Run', start: Date.parse('2026-06-03T06:12:00Z'), hr: 148 } });
+  const dur = t => one(`Running||${t}|8 km|`);
+  for (const t of ['0:45:12', '45 min 12 sec', '45 minutes, 12 seconds', '45m 12s', '2,712 s', '45.2 min', '45,2 min', '2712.0 seconds', '45:12.31']) { assert.equal(dur(t).a.dur, 2712, t); assert.equal(dur(t).sure, true, t); }
+  assert.deepEqual([dur('2712').a.dur, dur('2712').sure, dur('45.2').a.dur], [2712, false, 2712]);
+  const dist = t => one(`Running||45:00|${t}|`);
+  assert.deepEqual(['8,02 km', '8,020 m', '5 mi', '5 miles', '8.02 kilometres', '8020', '8.02'].map(t => dist(t).a.dist), [8020, 8020, 8047, 8047, 8020, 8020, 8020]);
+  assert.deepEqual([dist('5 miles').sure, dist('8.02').sure, dist('').sure, dist('80 km').sure], [true, false, false, false]);
+  assert.equal(one('Running').sure, false); assert.equal(one('Running').a.date, '2026-06-03');
+  assert.equal(one('Yoga||30:00||').sure, true);
+  assert.equal(one('Running|3 Jun 2026 at 07:12|45:00|8 km|').sure, false);
+  assert.equal(one('Running|2026-06-03T07:12:00+0100|45:00|8 km|').a.start, Date.parse('2026-06-03T06:12:00Z'));
+  assert.equal(I.parseShared('Running||45:00|8 km|\n\nCycling||60:00|25 km|', now).length, 2);
+});
