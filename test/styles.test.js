@@ -15,10 +15,12 @@ const early = w => w.phase !== 'taper' && w.phase !== 'race';
 
 const twoDay = o => o.days.length === 2;
 const starter = o => o.vol < (E.GOALS[o.goal].sport === 'run' ? 12 : 60);
-test('Balanced is unchanged except for new starters and two-day plans: same output as the engine before styles were added', () => {
-  const h = crypto.createHash('sha256');
-  for (const o of cases) { const p = JSON.stringify(E.buildPlan(o)); if (!starter(o) && !twoDay(o)) h.update(p); for (const style of ['balanced', 'nonsense', 'constructor', null]) assert.equal(JSON.stringify(E.buildPlan({ ...o, style })), p); }
-  assert.equal(h.digest('hex'), '45adebbe05a5e78487b8107955697e025558c43c9a5432229843344c6503d2c2');
+/* Runners and rowers with enough behind them that no session was ever beyond the safe limit, and whose first long day is still to come. */
+const settled = o => { const level = o.vol / E.GOALS[o.goal].cap; return !twoDay(o) && (level === 1 || level === 0.5 && o.days.length <= 4) && E.diffDays(o.today, o.date) < 19 * 7 && E.addDays(E.monday(o.today), o.longDay) >= o.today; };
+test('established plans are unchanged: same output as the engine before styles and the beginner fixes', () => {
+  const h = crypto.createHash('sha256'); let n = 0;
+  for (const o of cases) { const p = JSON.stringify(E.buildPlan(o)); if (settled(o)) { h.update(p); n++; } for (const style of ['balanced', 'nonsense', 'constructor', null]) assert.equal(JSON.stringify(E.buildPlan({ ...o, style })), p); }
+  assert.equal(n, 372); assert.equal(h.digest('hex'), 'b4235a5a22655681d899c05193e888f7fd40e0969156654211b0ee91d3753f0d');
 });
 test('every session has a length, and hard and long days are never back to back', () => each((p, base, o, st, id) => {
   for (const s of p.sessions) assert.ok(s.race || (s.dur > 0 && s.steps.length && s.steps.every(x => (x.d || x.t) > 0 && (!x.n || x.n >= 2))), id + s.title);

@@ -116,14 +116,17 @@ function loadSeries(acts, p, today) {
 
 /* ---------- current fitness from the log ---------- */
 const isMax = a => a.type === 'race' || a.type === 'test';
-/* Any run proves you are at least that fit, so the best effort in the window wins.
-   Races and tests are trusted; training runs only set a floor. */
+/* A nearly all-out workout (9 or 10 of 10) shows you are at least that fit. Planned sessions do not count: their
+   average includes warm-ups and recoveries. Easy and long sessions say nothing about how fast you could race. */
+const isHardEffort = a => a.type === 'workout' && a.rpe >= 9 && !a.planId;
+/* The best real effort in the window wins. Races and tests are trusted; hard workouts only set a floor.
+   With neither there is no estimate, and training is guided by effort. */
 function estimateFitness(acts, profile, sport, today) {
   const from = addDays(today, -120), c = [];
   const score = (d, t) => sport === 'run' ? vdot(d, t) : -row2kSplit(d, t);
   const lo = sport === 'run' ? 1500 : 500, hi = sport === 'run' ? 43000 : 22000;
   for (const a of acts) {
-    if (a.sport !== sport || a.date < from || a.date > today || !(a.dist >= lo && a.dist <= hi) || !(a.dur > 0)) continue;
+    if (a.sport !== sport || !(isMax(a) || isHardEffort(a)) || a.date < from || a.date > today || !(a.dist >= lo && a.dist <= hi) || !(a.dur > 0)) continue;
     const v = score(a.dist, a.dur);
     if (sport === 'run' && (v < 12 || v > 88)) continue;                // GPS or typing error
     c.push({ v, max: isMax(a), date: a.date, dist: a.dist, dur: a.dur });
@@ -134,6 +137,19 @@ function estimateFitness(acts, profile, sport, today) {
   c.sort((x, y) => y.v - x.v);
   const best = c[0], proven = c.some(x => x.max);
   return { value: sport === 'run' ? best.v : -best.v, floor: !proven, from: best };
+}
+/* The person's own easy pace (sec/km) or split (sec/500 m): the middle of their last few easy and long sessions. */
+function usualEasy(acts, sport, today) {
+  const per = sport === 'run' ? 1000 : 500, from = addDays(today, -60);
+  const l = acts.filter(a => a.sport === sport && (a.type === 'easy' || a.type === 'long') && !(a.rpe > 4) && a.date > from && a.date <= today && a.dist >= 1000 && a.dur > 0)
+    .sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 7).map(a => a.dur / a.dist * per).sort((a, b) => a - b);
+  return l.length ? (l[(l.length - 1) >> 1] + l[l.length >> 1]) / 2 : null;
+}
+/* Fitness for sizing a plan, never shown: a real result if there is one, otherwise a cautious guess from easy pace. */
+function sizingFit(fit, easy, sport) {
+  if (fit) return fit.value;
+  if (!easy) return null;
+  return sport === 'run' ? clamp(vo2AtSpeed(60000 / easy) / 0.67, 20, 60) : clamp(wattsToSplit(splitToWatts(easy) / 0.55), 90, 170);
 }
 /* Average weekly volume over the last four complete-ish weeks: km for running, minutes for rowing. */
 function weeklyVolume(acts, sport, today, weeks) {
@@ -146,16 +162,23 @@ const longestRecent = (acts, sport, today) => Math.max(0, ...acts
   .filter(a => a.sport === sport && a.date > addDays(today, -30) && a.date <= today)
   .map(a => sport === 'run' ? a.dist / 1000 : a.dur / 60));
 
+/* ---------- how far a session may go ----------
+   The one rule for both the plan and its warnings: at most 10% beyond the longest of the last 30 days (Frandsen et al. 2025),
+   or 15% for rowing, which has no impact. On short sessions that is too little to notice, so they may grow by one small step. */
+const GROW = { run: { min: 3, step: 0.5, pct: 1.10, short: 5 }, row: { min: 25, step: 5, pct: 1.15, short: 35 } };   // km, minutes
+const nextLongest = (longest, sport) => { const w = GROW[sport]; return Math.max(w.min, longest + w.step, longest * w.pct); };
+
 /* ---------- goals ----------
-   cap: weekly volume the plan builds towards per training day; long: longest session.
+   cap: weekly volume the plan builds towards per training day; long: longest session; need: the shortest peak long session
+   that prepares you for the race (a rule of thumb).
    Units are km for running and minutes for rowing. */
 const GOALS = {
-  run5k:    { sport: 'run', name: '5K', dist: 5000, weeks: 8, minWeeks: 5, perDay: 10, cap: 55, long: 14, longMin: 90, taper: [0.75] },
-  run10k:   { sport: 'run', name: '10K', dist: 10000, weeks: 10, minWeeks: 6, perDay: 11, cap: 65, long: 18, longMin: 105, taper: [0.70] },
-  half:     { sport: 'run', name: 'Half marathon', dist: 21097.5, weeks: 12, minWeeks: 8, perDay: 12.5, cap: 75, long: 21, longMin: 135, taper: [0.60, 0.80] },
-  marathon: { sport: 'run', name: 'Marathon', dist: 42195, weeks: 18, minWeeks: 12, perDay: 15, cap: 95, long: 32, longMin: 180, taper: [0.55, 0.75] },
-  row2k:    { sport: 'row', name: '2k row', dist: 2000, weeks: 10, minWeeks: 5, perDay: 60, cap: 360, long: 80, longMin: 80, taper: [0.60] },
-  row5k:    { sport: 'row', name: '5k row', dist: 5000, weeks: 10, minWeeks: 5, perDay: 62, cap: 380, long: 90, longMin: 90, taper: [0.65] }
+  run5k:    { sport: 'run', name: '5K', dist: 5000, weeks: 8, minWeeks: 5, perDay: 10, cap: 55, long: 14, need: 5, longMin: 90, taper: [0.75] },
+  run10k:   { sport: 'run', name: '10K', dist: 10000, weeks: 10, minWeeks: 6, perDay: 11, cap: 65, long: 18, need: 7, longMin: 105, taper: [0.70] },
+  half:     { sport: 'run', name: 'Half marathon', dist: 21097.5, weeks: 12, minWeeks: 8, perDay: 12.5, cap: 75, long: 21, need: 14, longMin: 135, taper: [0.60, 0.80] },
+  marathon: { sport: 'run', name: 'Marathon', dist: 42195, weeks: 18, minWeeks: 12, perDay: 15, cap: 95, long: 32, need: 24, longMin: 180, taper: [0.55, 0.75] },
+  row2k:    { sport: 'row', name: '2k row', dist: 2000, weeks: 10, minWeeks: 5, perDay: 60, cap: 360, long: 80, need: 40, longMin: 80, taper: [0.60] },
+  row5k:    { sport: 'row', name: '5k row', dist: 5000, weeks: 10, minWeeks: 5, perDay: 62, cap: 380, long: 90, need: 45, longMin: 90, taper: [0.65] }
 };
 
 /* ---------- goal check ---------- */
@@ -271,6 +294,23 @@ function runQuality(kind, V, paces, goalPaceZone, prog) {
     }
   }
 }
+/* Keep a session inside a limit (km or minutes): fewer repeats, then less warm-up and cool-down, then shorter repeats. */
+function fitSession(q, limit, run) {
+  const [first, main, cool] = q.steps, k = run ? 'd' : 't';
+  const over = () => (run ? sizeRun(q.steps, run).dist / 1000 : sizeRow(q.steps).dur / 60) > limit + 1e-9;
+  const trim = (x, key, by, min) => { while (x && x[key] && over() && x[key] - by >= min) x[key] -= by; };
+  trim(main, 'n', 1, 3);
+  trim(first, k, run ? 500 : 60, run ? 1000 : 300); trim(cool, k, run ? 500 : 60, run ? 500 : 180);
+  trim(main, 'n', 1, 2);
+  if (q.test && run) for (const d of [3000, 2000]) if (over() && main.d > d) { main.d = d; q.title = `${d / 1000}K time trial`; }
+  const u = main.d ? 'd' : 't', by = main.d ? 100 : 30, min = main.d ? 300 : 60;
+  while (main.n && over() && main[u] > min) {
+    const to = Math.max(min, Math.floor(main[u] * 0.8 / by) * by);
+    main.r = Math.max(45, roundTo(main.r * to / main[u], 15)); main[u] = to;
+  }
+  if (main.d) q.title = q.title.replace(/^\d+(?= m )/, main.d);
+  return q;
+}
 function rowQuality(kind, V, prog, goalPaceZone) {
   const wrap = main => [{ t: 600, z: 'ut2', label: 'Warm up' }, ...main, { t: 300, z: 'ut2', label: 'Cool down' }];
   switch (kind) {
@@ -355,6 +395,8 @@ function fitVolume(make, km, asIs) {
   return best;
 }
 
+const longCap = (g, paces) => paces ? Math.min(g.long, g.longMin * 60 / paces.long[0]) : g.long;
+
 /* ---------- plan ----------
    o: {goal, date, days:[0-6], longDay, vol, longest, fit, cross (sport or ''), today, style ('balanced' if missing)} */
 function buildPlan(o) {
@@ -377,10 +419,10 @@ function buildPlan(o) {
   const cap = Math.max(v0, Math.min(g.cap, g.perDay * nDays));
   const weeksOut = i => Math.max(0, Math.ceil(diffDays(addDays(start, i * 7 + 6), o.date) / 7));
   const nTaper = g.taper.length, nTrain = Array.from({ length: nWeeks }, (_, i) => i).filter(i => weeksOut(i) > nTaper).length;
-  // Long session: at most 10% beyond the longest of the previous 30 days (Frandsen et al. 2025). Rowing has no impact, so 15%.
-  let recent = Math.max(o.longest || 0, v0 / nDays);
+  const grow = GROW[g.sport], fresh = Math.max(o.longest || 0, (o.vol || 0) / nDays) < grow.min;   // fresh: has not yet done the shortest long session
+  let recent = Math.max(o.longest || v0 / nDays, grow.min), started = false;
   const longs = [recent, recent, recent, recent];
-  const maxLong = run ? Math.min(g.long, g.longMin * 60 / paces.long[0]) : g.long;
+  const maxLong = longCap(g, paces);
   const share = nDays <= 3 ? 0.55 : o.goal === 'marathon' ? 0.42 : 0.35;
 
   const sessions = [], weeks = [];
@@ -408,10 +450,12 @@ function buildPlan(o) {
 
     // Long session
     recent = Math.max(...longs.slice(-4));
-    let L = Math.min(maxLong, recent * (run ? 1.1 : 1.15), Math.max(V * share, V / nDays * 1.15));
+    const limit = fresh && !started ? grow.min : nextLongest(recent, g.sport);
+    // The share of weekly volume holds the long session back only once it is past the short stage
+    let L = Math.min(maxLong, limit, Math.max(V * share, V / nDays * 1.15, Math.min(limit, grow.short)));
     if (cut) L = Math.min(L, recent * 0.8);
     if (taper) L = Math.min(L, recent * (out === 2 ? 0.7 : 0.5));
-    L = Math.max(run ? 3 : 25, run ? Math.floor(L * 2 + 1e-6) / 2 : Math.floor(L / 5 + 1e-6) * 5);
+    L = Math.max(grow.min, run ? Math.floor(L * 2 + 1e-6) / 2 : Math.floor(L / 5 + 1e-6) * 5);
 
     // Hard sessions
     let want = nDays >= 5 && V >= (run ? 28 : 200) ? 2 : nDays >= 4 && phase !== 'base' && V >= (run ? 30 : 180) ? 2 : nDays >= 3 ? 1 : (i % 2);
@@ -437,7 +481,7 @@ function buildPlan(o) {
         }
         const q = run ? runQuality(pick, qV, paces, zone, prog) : rowQuality(pick, qV, prog, zone);
         if (fix.trim[k]) q.steps[1].n -= fix.trim[k];
-        return { d, q };
+        return { d, q: fitSession(q, nextLongest(recent, g.sport), paces) };
       });
 
       // Easy days share what is left
@@ -456,12 +500,12 @@ function buildPlan(o) {
         const phaseWk = i + 1;
         if (left <= 6) {                                                   // final six days: rest, one short sharpener
           if (left === 1) {
-            if (nDays >= 5) add(date, phaseWk, { title: 'Shakeout', kind: 'easy', why: 'Keeps you loose. Skip it if you would rather rest.', steps: run ? [{ d: 3000, z: 'easy', label: 'Very easy' }, { n: 3, t: 20, z: 'rep', r: 70, label: 'Relaxed strides' }] : [{ t: 900, z: 'ut2', label: 'Very easy' }, { n: 3, t: 20, z: 'race', r: 70, label: 'Relaxed bursts' }] });
+            if (nDays >= 5) add(date, phaseWk, fitSession({ title: 'Shakeout', kind: 'easy', why: 'Keeps you loose. Skip it if you would rather rest.', steps: run ? [{ d: 3000, z: 'easy', label: 'Very easy' }, { n: 3, t: 20, z: 'rep', r: 70, label: 'Relaxed strides' }] : [{ t: 900, z: 'ut2', label: 'Very easy' }, { n: 3, t: 20, z: 'race', r: 70, label: 'Relaxed bursts' }] }, nextLongest(recent, g.sport), paces));
             continue;
           }
           const inWindow = days.map(x => [x, x + 7, x - 7]).flat().map(x => diffDays(addDays(wkStart, x), o.date)).filter(l => l >= 3 && l <= 5 && diffDays(today, addDays(o.date, -l)) >= 0);
           const sharp = inWindow.includes(4) ? 4 : inWindow.includes(5) ? 5 : 3;
-          if (left === sharp) add(date, phaseWk, { title: 'Race sharpener', kind: 'threshold', why: 'A short touch of race pace keeps the feel. The fitness is already banked.', steps: run ? [{ d: 2000, z: 'easy', label: 'Warm up' }, { n: g.dist > 15000 ? 2 : 3, d: g.dist > 15000 ? 1500 : 800, z: 'race', r: 120, label: 'Race pace' }, { d: 1000, z: 'easy', label: 'Cool down' }] : [{ t: 720, z: 'ut2', label: 'Warm up' }, { n: 3, d: 500, z: 'race', r: 240, label: 'Race split' }, { t: 300, z: 'ut2', label: 'Cool down' }] });
+          if (left === sharp) add(date, phaseWk, fitSession({ title: 'Race sharpener', kind: 'threshold', why: 'A short touch of race pace keeps the feel. The fitness is already banked.', steps: run ? [{ d: 2000, z: 'easy', label: 'Warm up' }, { n: g.dist > 15000 ? 2 : 3, d: g.dist > 15000 ? 1500 : 800, z: 'race', r: 120, label: 'Race pace' }, { d: 1000, z: 'easy', label: 'Cool down' }] : [{ t: 720, z: 'ut2', label: 'Warm up' }, { n: 3, d: 500, z: 'race', r: 240, label: 'Race split' }, { t: 300, z: 'ut2', label: 'Cool down' }] }, nextLongest(recent, g.sport), paces));
           else add(date, phaseWk, { title: run ? 'Easy run' : 'Easy row', kind: 'easy', why: 'Short and gentle, to arrive fresh.', steps: easySteps(run ? clamp(each * 0.7, 3, 7) : clamp(each * 0.7, 20, 40)) });
           continue;
         }
@@ -495,7 +539,7 @@ function buildPlan(o) {
     }
     for (const x of week.list) add(...x);
     if (week.quality.length && !test) turns++;                                            // two days a week: themes alternate by session, as lighter weeks would always get the same one
-    if (!taper) longs.push(L);
+    if (!taper && addDays(wkStart, longDay) >= today) { longs.push(L); started = true; }   // a long day already gone by was never run
     if (addDays(wkStart, 6) >= today) weeks.push({ n: i + 1, start: wkStart, phase, cut });
   }
   sessions.push({ id: `race-${o.date}`, date: o.date, wk: nWeeks, sport: g.sport, title: `${g.name} race day`, kind: 'race', dist: g.dist, dur: 0, race: true, why: 'Start a touch slower than goal pace, settle, then finish strong.', steps: [{ d: g.dist, z: 'race', label: 'Goal pace' }] });
@@ -505,6 +549,22 @@ function buildPlan(o) {
     w.vol = Math.round(ss.reduce((t, s) => t + (run ? s.dist / 1000 : s.dur / 60), 0));
   }
   return { weeks, sessions };
+}
+
+/* Can the long session safely get far enough before race day? Null if so. Otherwise how far it gets, how far it should,
+   and what would work: the first later date and the longest shorter race, if any. Units are km or minutes. */
+function longCheck(o) {
+  const peak = x => {
+    try { return Math.max(x.longest || 0, ...buildPlan({ ...x, style: 'balanced' }).sessions.filter(s => s.kind === 'long').map(s => GOALS[x.goal].sport === 'run' ? s.dist / 1000 : s.dur / 60)); }
+    catch (e) { return null; }                                           // buildPlan's own message covers this
+  };
+  const g = GOALS[o.goal], paces = g.sport === 'run' ? runPaces(o.fit || 32, o.vol) : null;
+  const need = k => Math.min(GOALS[k].need, Math.floor(longCap(GOALS[k], paces))), got = peak(o);
+  if (got === null || got >= need(o.goal)) return null;
+  let later = null;
+  for (let d = addDays(o.date, 7); diffDays(o.today, d) <= 371 && !later; d = addDays(d, 7)) if (peak({ ...o, date: d }) >= need(o.goal)) later = d;
+  const shorter = Object.keys(GOALS).filter(k => GOALS[k].sport === g.sport && GOALS[k].dist < g.dist).reverse().find(k => peak({ ...o, goal: k }) >= need(k)) || null;
+  return { peak: got, need: need(o.goal), later, shorter };
 }
 
 /* ---------- plan against log ---------- */
@@ -531,9 +591,17 @@ function advice(o) {
     const easy = due.filter(s => s.kind === 'easy' || s.kind === 'long').map(s => m[s.id]).filter(a => a && a.rpe);
     if (easy.length >= 3 && easy.reduce((t, a) => t + a.rpe, 0) / easy.length >= 5.5) notes.push({ level: 'warn', text: 'Your easy sessions are feeling hard. Slow them down until you can talk in full sentences.' });
     if (g.sport === 'run') {
-      const next = plan.sessions.filter(s => s.date >= today && s.date <= addDays(today, 7) && s.sport === 'run' && !s.race);
-      const longest = longestRecent(acts, 'run', today), big = next.reduce((x, s) => s.dist > (x ? x.dist : 0) ? s : x, null);
-      if (longest > 0 && big && big.dist / 1000 > longest * 1.1 + 0.6) notes.push({ level: 'warn', rebuild: true, text: `The coming ${(big.dist / 1000).toFixed(1)} km run is more than 10% beyond your longest of the last 30 days (${longest.toFixed(1)} km). Shorten it, or rebuild the plan.` });
+      // Judge the plan by its own rule, and only once real training has fallen behind it
+      const runs = plan.sessions.filter(s => s.sport === 'run' && !s.race && !s.rest), longest = longestRecent(acts, 'run', today);
+      const planned = Math.max(0, ...runs.filter(s => s.date < today && s.date > addDays(today, -30)).map(s => s.dist / 1000));
+      if (longest > 0 && longest < planned * 0.9) {
+        let reach = longest, big = null;
+        for (const s of runs.filter(s => s.date >= today && s.date <= addDays(today, 7) && !s.skip && !m[s.id]).sort((a, b) => a.date < b.date ? -1 : 1)) {
+          if (s.dist / 1000 > nextLongest(reach, 'run') + 0.1) { big = s; break; }
+          reach = Math.max(reach, s.dist / 1000);                        // done in order, each run prepares you for the next
+        }
+        if (big) notes.push({ level: 'warn', rebuild: true, text: `You have run less than planned, so the coming ${(big.dist / 1000).toFixed(1)} km run is a big jump from your longest of the last 30 days (${longest.toFixed(1)} km). Shorten it, or rebuild the plan.` });
+      }
     }
   }
   const series = loadSeries(acts, profile || {}, today), last = series[series.length - 1];
@@ -542,7 +610,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, longestRecent, GOALS, goalCheck, racePaceFor, pickHardDays, styleOf, buildPlan, matchPlan, advice };
+const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, usualEasy, sizingFit, nextLongest, longCheck, weeklyVolume, longestRecent, GOALS, goalCheck, racePaceFor, pickHardDays, styleOf, buildPlan, matchPlan, advice };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
