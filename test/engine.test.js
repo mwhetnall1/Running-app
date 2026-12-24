@@ -89,10 +89,10 @@ test('hard running stays near or below 25% of time on full plans', () => {
   }
 });
 test('goal check and matching', () => {
-  assert.equal(E.goalCheck('run5k', 1140, 50, 10, 40)[0].level, 'warn');
-  assert.equal(E.goalCheck('run5k', 1180, 50, 10, 40)[0].level, 'ok');
-  assert.equal(E.goalCheck('run5k', 900, 50, 10, 40)[0].level, 'bad');
-  assert.equal(E.goalCheck('row2k', 415, 105, 10, 200)[0].level, 'ok');
+  const race = (sport, dist, dur) => E.outlook({ acts: [{ sport, date: '2026-05-25', dist, dur, type: 'race' }], today: '2026-06-01' });
+  const run = race('run', 5000, E.timeForVdot(50, 5000)), row = race('row', 2000, 420), level = (g, t, l) => E.goalCheck(g, t, l, 10).level;
+  assert.equal(level('run5k', 1140, run), 'warn'); assert.equal(level('run5k', 1180, run), 'ok'); assert.equal(level('run5k', 900, run), 'bad');
+  assert.equal(level('row2k', 415, row), 'ok');
   const s = [{ id: 'a', date: '2026-01-01', sport: 'run' }, { id: 'b', date: '2026-01-02', sport: 'run' }];
   const m = E.matchPlan(s, [{ id: 1, date: '2026-01-02', sport: 'run', dur: 5, planId: 'a' }, { id: 2, date: '2026-01-02', sport: 'run', dur: 5 }]);
   assert.equal(m.a.id, 1); assert.equal(m.b.id, 2);

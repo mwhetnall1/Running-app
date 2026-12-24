@@ -66,7 +66,7 @@ node --test test/*.test.js
 
 | File | Purpose |
 |---|---|
-| `js/engine.js` | All training science: predictions, zones, load, plan builder. No page access |
+| `js/engine.js` | All training science. `outlook()` is the one source of every prediction and target pace; also zones, load, plan builder. No page access |
 | `js/health.js` | Injuries, illness and conditions, and how they ease the plan |
 | `js/importers.js` | Apple Health, Strava export, TCX and GPX |
 | `js/store.js` | Saving, and syncing when hosted as an artifact |
@@ -80,6 +80,9 @@ node --test test/*.test.js
 | Running fitness and race times | Daniels & Gilbert VDOT equations, tested against published VDOT 50 values |
 | Training paces | Easy 62-72% of VDOT, threshold 88%, intervals 97.5%, repetitions at mile pace |
 | Marathon prediction | Slowed for low mileage. Standard formulas were at least 10 min too fast for half of recreational runners ([Vickers & Vertosick 2016](https://consensus.app/papers/details/w:fd801e6e-5c9b-4c72-9c2a-a2f6355513ac/?utm_source=claude_desktop)). The size of the correction (10% at 25 km a week, none at 80) is a **rule of thumb** |
+| Weekly distance for the marathon | Your six-week average. Until six weeks are logged, the higher of the log and the distance entered with the goal |
+| Which results count | Races, time trials and dated best times from the last 120 days; faster training runs set a minimum. A later, slower race shares the estimate with an older, faster one in proportion to recency, and every result fades out over its last 30 days. The weights are a **judgement** |
+| Goal check | Uses the same estimate and range as the race estimate, so the two agree |
 | Race estimate range | One standard deviation either side of the estimate: running 2% up to 10K and 3% beyond, rowing 1%, from published race-to-race variation. Widening it when the source race is a different distance is a **judgement** |
 | Long-run limit | At most 10% beyond the longest run of the previous 30 days ([Frandsen et al. 2025](https://consensus.app/papers/details/w:2232269e-aa05-4cef-a210-10570472259c/?utm_source=claude_desktop)). That study found no link with week-to-week ratios, so no acute:chronic score is shown |
 | Rowing power | Concept2: watts = 2.80 / pace³ |

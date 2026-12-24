@@ -35,9 +35,9 @@ function timeForVdot(vd, dist) {
 /* Shorter-race equivalents are too fast for most recreational marathoners (Vickers & Vertosick 2016).
    This correction is our own rule of thumb: +10% at 25 km/week or less, fading to 0 at 80 km/week. */
 const marathonPenalty = weekKm => 0.10 * clamp((80 - (weekKm || 0)) / 55, 0, 1);
+const slowdown = (dist, weekKm) => dist > 40000 ? 1 + marathonPenalty(weekKm) : 1;
 function predictRun(vd, dist, weekKm) {
-  const t = timeForVdot(vd, dist);
-  return dist > 40000 ? t * (1 + marathonPenalty(weekKm)) : t;
+  return timeForVdot(vd, dist) * slowdown(dist, weekKm);
 }
 /* Training paces in sec/km. Ranges are [slow, fast]. */
 function runPaces(vd, weekKm) {
@@ -116,24 +116,38 @@ function loadSeries(acts, p, today) {
 
 /* ---------- current fitness from the log ---------- */
 const isMax = a => a.type === 'race' || a.type === 'test';
-/* Any run proves you are at least that fit, so the best effort in the window wins.
-   Races and tests are trusted; training runs only set a floor. */
-function estimateFitness(acts, profile, sport, today) {
-  const from = addDays(today, -120), c = [];
-  const score = (d, t) => sport === 'run' ? vdot(d, t) : -row2kSplit(d, t);
-  const lo = sport === 'run' ? 1500 : 500, hi = sport === 'run' ? 43000 : 22000;
-  for (const a of acts) {
-    if (a.sport !== sport || a.date < from || a.date > today || !(a.dist >= lo && a.dist <= hi) || !(a.dur > 0)) continue;
-    const v = score(a.dist, a.dur);
-    if (sport === 'run' && (v < 12 || v > 88)) continue;                // GPS or typing error
-    c.push({ v, max: isMax(a), date: a.date, dist: a.dist, dur: a.dur });
-  }
+const WINDOW = 120, FADE = 30;                                            // days a result counts for, and days over which it bows out
+/* Efforts are ranked best first, and each can claim a share of the estimate, from 0 to 1:
+   - any run proves you were at least that fit, so an effort nothing contradicts claims all of it;
+   - a slower race or test on a later day contradicts it. The two then split the estimate by recency, so the older one loses ground daily;
+   - over its last 30 days in the window every claim fades to nothing, so no result leaves with a jump.
+   The best effort takes its claim, and each lower one only what it claims beyond that, so repeats of an old time do not add up.
+   Easy training never pulls the estimate down. entered: weekly km from the goal form. */
+function estimateFitness(acts, profile, sport, today, entered) {
+  const run = sport === 'run', c = [], lo = run ? 1500 : 500, hi = run ? 43000 : 22000;
+  const add = a => {
+    const age = a.date ? diffDays(a.date, today) : -1;                    // a result without a date cannot be placed, so it is not used
+    if (!(age >= 0 && age < WINDOW) || !(a.dist >= lo && a.dist <= hi) || !(a.dur > 0)) return;
+    // undo the low-mileage slowdown in a marathon, so that a marathon predicts itself
+    const v = run ? vdot(a.dist, a.dur / slowdown(a.dist, a.dist > 40000 ? weeklyRun(acts, entered, a.date).km : 0)) : -row2kSplit(a.dist, a.dur);
+    if (run && (v < 12 || v > 88)) return;                               // GPS or typing error
+    c.push({ v, max: isMax(a), date: a.date, dist: a.dist, dur: a.dur, w: 1 - age / WINDOW, fade: Math.min(1, (WINDOW - age) / FADE) });
+  };
+  for (const a of acts) if (a.sport === sport) add(a);
   const b = profile && profile.bench && profile.bench[sport];
-  if (b && b.dist && b.dur) c.push({ v: score(b.dist, b.dur), max: true, date: b.date || today, dist: b.dist, dur: b.dur });
+  if (b && b.date && !acts.some(a => a.sport === sport && isMax(a) && a.date === b.date && Math.abs(a.dist / b.dist - 1) < 0.02)) add({ ...b, type: 'race' });
   if (!c.length) return null;
   c.sort((x, y) => y.v - x.v);
-  const best = c[0], proven = c.some(x => x.max);
-  return { value: sport === 'run' ? best.v : -best.v, floor: !proven, from: best };
+  const maxes = c.filter(x => x.max), used = [];
+  let taken = 0;
+  for (const x of c) {
+    const against = maxes.reduce((t, m) => t + (m.date > x.date && m.v < x.v ? m.w : 0), 0), claim = x.fade * x.w / (x.w + against);
+    if (claim > taken) { used.push({ v: x.v, max: x.max, date: x.date, dist: x.dist, dur: x.dur, share: claim - taken }); taken = claim; }
+  }
+  for (const u of used) u.share /= taken;
+  const v = used.reduce((t, u) => t + u.v * u.share, 0);
+  used.sort((x, y) => y.share - x.share);
+  return { value: run ? v : -v, floor: !maxes.length, from: used[0], used };
 }
 /* Average weekly volume over the last four complete-ish weeks: km for running, minutes for rowing. */
 function weeklyVolume(acts, sport, today, weeks) {
@@ -141,6 +155,16 @@ function weeklyVolume(acts, sport, today, weeks) {
   const s = acts.filter(a => a.sport === sport && a.date > from && a.date <= today);
   const sum = s.reduce((t, a) => t + (sport === 'run' ? a.dist / 1000 : a.dur / 60), 0);
   return sum / n;
+}
+/* Weekly running distance behind marathon estimates, in km. With six weeks of log it is the six-week average. Until then the log
+   is incomplete, so it is the higher of the average so far and the distance entered in the goal form.
+   Six weeks of log: the first run is six weeks back, and six different weeks of the result window have a run, so one old race is not enough. */
+function weeklyRun(acts, entered, today) {
+  const dates = acts.filter(a => a.sport === 'run' && a.date <= today).map(a => a.date), typed = entered > 0 ? entered : 0;
+  if (!dates.length) return { km: typed, from: typed ? 'entered' : 'none', full: false };
+  const days = diffDays(dates.reduce((x, d) => d < x ? d : x), today) + 1, n = Math.min(6, Math.ceil(days / 7));
+  const full = days >= 42 && new Set(dates.filter(d => d > addDays(today, -WINDOW)).map(monday)).size >= 6, km = weeklyVolume(acts, 'run', today, n);
+  return full || km >= typed && km > 0 ? { km, from: 'log', full } : { km: typed, from: typed ? 'entered' : 'none', full };
 }
 const longestRecent = (acts, sport, today) => Math.max(0, ...acts
   .filter(a => a.sport === sport && a.date > addDays(today, -30) && a.date <= today)
@@ -158,40 +182,60 @@ const GOALS = {
   row5k:    { sport: 'row', name: '5k row', dist: 5000, weeks: 10, minWeeks: 5, perDay: 62, cap: 380, long: 90, longMin: 90, taper: [0.65] }
 };
 
+/* ---------- the one calculation behind every prediction and target pace ----------
+   Screens ask this for times, ranges, paces and verdicts, and never work them out themselves.
+   entered: weekly km from the goal form, or 0. */
+function outlook(o) {
+  const { acts, profile, today, entered } = o, week = weeklyRun(acts, entered, today);
+  const fit = { run: estimateFitness(acts, profile, 'run', today, entered), row: estimateFitness(acts, profile, 'row', today) };
+  /* Predicted time today, with its likely range. Two parts, combined as independent errors:
+     - race-to-race variation: about 2% for road races and 3% for halves and marathons (Hopkins & Hewson 2001: 1.2-1.9% and 2.6-4.2%
+       in faster runners, more in slower ones), and 1% for a 2k row (Smith & Hopkins 2012);
+     - predicting from another distance: 1% per doubling, which is a judgement, but 6% in all for a marathon predicted from a shorter
+       race (Vickers & Vertosick 2016: root mean square error about 15 minutes).
+     That is one standard deviation, so about two results in three should fall inside. */
+  const predict = (sport, dist) => {
+    const f = fit[sport], run = sport === 'run'; if (!f) return null;
+    const now = run ? predictRun(f.value, dist, week.km) : predictRow(f.value, dist), race = !run ? 0.01 : dist > 15000 ? 0.03 : 0.02;
+    const sd = Math.sqrt(f.used.reduce((t, u) => t + u.share * (run && dist > 40000 && u.dist < 40000 ? 0.06 ** 2 : race ** 2 + (0.01 * Math.log2(dist / u.dist)) ** 2), 0));
+    const step = !run ? 1 : now < 3600 ? 5 : now < 9000 ? 30 : 60;
+    return { now, pace: now / dist * (run ? 1000 : 500), lo: Math.floor(now * (1 - sd) / step) * step, hi: Math.ceil(now * (1 + sd) / step) * step };
+  };
+  return {
+    fit, week, predict,
+    paces: fit.run && runPaces(fit.run.value, week.km), splits: fit.row && rowSplits(fit.row.value),
+    /* Rehearse goal pace only when it is within reach; otherwise rehearse just beyond current race pace. */
+    racePace(goalKey, target) {
+      const g = GOALS[goalKey], run = g.sport === 'run', now = predict(g.sport, g.dist), goal = target ? target / g.dist * (run ? 1000 : 500) : null;
+      return !now ? goal : goal ? Math.max(goal, now.pace * (run ? 0.96 : 0.97)) : now.pace;
+    }
+  };
+}
+
 /* ---------- goal check ---------- */
-function goalCheck(goalKey, target, fit, weeks, vol) {
+/* Warnings about the plan itself. vol: weekly km or minutes the plan starts from. */
+function setupNotes(goalKey, weeks, vol) {
   const g = GOALS[goalKey], out = [];
-  if (weeks < g.minWeeks) out.push({ level: 'warn', setup: true, text: `${weeks} ${weeks === 1 ? 'week' : 'weeks'} is short for this goal. ${g.minWeeks}+ gives time to adapt, so treat this block as sharpening.` });
-  if (goalKey === 'marathon' && vol < 25) out.push({ level: 'warn', setup: true, text: 'Marathon plans are safest from a base of 25 km a week or more. Consider a half marathon first, or a later race.' });
-  if (goalKey === 'half' && vol < 12) out.push({ level: 'warn', setup: true, text: 'You are starting from low mileage. Finishing comfortably is a better first aim than a time.' });
-  if (!fit || !target) return out;
-  if (g.sport === 'run') {
-    const now = predictRun(fit, g.dist, Math.max(vol, 25)), need = (now - target) / now;
-    const rate = need / Math.max(weeks, 1);
-    if (need <= 0.002) out.push({ level: 'ok', text: 'Your recent results already point to this time. You could aim higher.' });
-    else if (rate <= 0.0035) out.push({ level: 'ok', text: `Realistic: about ${(need * 100).toFixed(1)}% faster than you are predicted to run today.` });
-    else if (rate <= 0.007) out.push({ level: 'warn', text: `Ambitious: ${(need * 100).toFixed(1)}% faster in ${weeks} weeks. Possible if you are newer to training.` });
-    else out.push({ level: 'bad', text: `Unlikely in ${weeks} weeks: it needs a ${(need * 100).toFixed(1)}% improvement. Pick a nearer target or a later date.` });
-  } else {
-    const wNow = splitToWatts(paulSplit(fit, 2000, g.dist)), wGoal = splitToWatts(target / g.dist * 500);
-    const need = wGoal / wNow - 1, rate = need / Math.max(weeks, 1);
-    if (need <= 0.005) out.push({ level: 'ok', text: 'Your recent results already point to this time. You could aim higher.' });
-    else if (rate <= 0.007) out.push({ level: 'ok', text: `Realistic: needs ${(need * 100).toFixed(0)}% more power (${Math.round(wNow)} to ${Math.round(wGoal)} W).` });
-    else if (rate <= 0.014) out.push({ level: 'warn', text: `Ambitious: ${(need * 100).toFixed(0)}% more power in ${weeks} weeks (${Math.round(wNow)} to ${Math.round(wGoal)} W).` });
-    else out.push({ level: 'bad', text: `Unlikely in ${weeks} weeks: it needs ${(need * 100).toFixed(0)}% more power. Pick a nearer target or a later date.` });
-  }
+  if (weeks < g.minWeeks) out.push({ level: 'warn', text: `${weeks} ${weeks === 1 ? 'week' : 'weeks'} is short for this goal. ${g.minWeeks}+ gives time to adapt, so treat this block as sharpening.` });
+  if (goalKey === 'marathon' && vol < 25) out.push({ level: 'warn', text: 'Marathon plans are safest from a base of 25 km a week or more. Consider a half marathon first, or a later race.' });
+  if (goalKey === 'half' && vol < 12) out.push({ level: 'warn', text: 'You are starting from low mileage. Finishing comfortably is a better first aim than a time.' });
   return out;
 }
-/* Rehearse goal pace only when it is within reach; otherwise rehearse current race pace. */
-function racePaceFor(goalKey, target, fit, vol) {
-  const g = GOALS[goalKey];
-  if (!fit) return target ? target / g.dist * (g.sport === 'run' ? 1000 : 500) : null;
-  if (g.sport === 'run') {
-    const now = predictRun(fit, g.dist, Math.max(vol || 0, 40)) / g.dist * 1000;
-    return target ? Math.max(target / g.dist * 1000, now * 0.96) : now;
-  }
-  const now = paulSplit(fit, 2000, g.dist);
-  return target ? Math.max(target / g.dist * 500, now * 0.97) : now;
+/* The single verdict on a target, shown by both the goal form and the estimate card. It reads the same estimate and range as the
+   card, so a target inside today's range is never called unlikely, and an estimate that is only a minimum never rules one out. */
+function goalCheck(goalKey, target, look, weeks) {
+  const g = GOALS[goalKey], run = g.sport === 'run', est = look.predict(g.sport, g.dist);
+  if (!est || !target) return null;
+  const gap = est.now - target, share = gap / est.now;
+  if (share <= (run ? 0.002 : 0.0015)) return { level: 'ok', text: `Your recent results already point to this time.${share < -0.005 ? ' You could aim higher.' : ''}` };
+  const watts = t => splitToWatts(t / g.dist * 500), need = run ? share : watts(target) / watts(est.now) - 1, rate = need / Math.max(weeks, 1);
+  const s = Math.round(gap), by = gap < 60 ? (run ? s : gap.toFixed(1)) + ' s' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`;
+  const size = `${by} faster than your middle estimate${run ? ` (${(need * 100).toFixed(1)}%)` : `, or ${(need * 100).toFixed(0)}% more power (${Math.round(watts(est.now))} to ${Math.round(watts(target))} W)`}, with ${weeks < 1 ? 'less than a week' : weeks === 1 ? '1 week' : weeks + ' weeks'} to go.`;
+  const inside = target >= est.lo, where = inside ? 'It is inside your likely range today.' : 'It is faster than your likely range today.';
+  if (rate <= (run ? 0.0035 : 0.007)) return { level: 'ok', text: `Realistic: ${size} ${where}` };
+  if (look.fit[g.sport].floor) return { level: 'warn', text: `Hard to judge: ${size} That estimate comes from training only, so you may be faster. Log a race or time trial to check.` };
+  if (inside || rate <= (run ? 0.007 : 0.014)) return { level: 'warn', text: `Ambitious: ${size} ${where}` };
+  return { level: 'bad', text: `Unlikely: ${size} ${where} Pick a nearer target or a later date.` };
 }
 
 /* ---------- session building ----------
@@ -542,7 +586,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, longestRecent, GOALS, goalCheck, racePaceFor, pickHardDays, styleOf, buildPlan, matchPlan, advice };
+const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, pickHardDays, styleOf, buildPlan, matchPlan, advice };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
