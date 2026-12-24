@@ -193,7 +193,7 @@ function logList() {
     (l.length > shown ? '<div class="row" style="margin-top:20px"><button data-act="more">Show more</button></div>' : '');
 }
 function viewLog() {
-  return `<section class="band"><div class="wrap"><div class="row between"><h1>Log</h1><div class="row"><button data-act="import">Import</button><button data-act="export">Back up</button><button class="main" data-act="log">Log an activity</button></div></div>
+  return `<section class="band"><div class="wrap"><div class="row between"><h1>Log</h1><div class="row"><button data-act="strava">Sync from Strava</button><button data-act="import">Import</button><button data-act="export">Back up</button><button class="main" data-act="log">Log an activity</button></div></div>
   <div class="row" style="margin-top:18px"><div class="chips">${['', ...Object.keys(SPORTS)].map(s => `<label><input type="radio" name="filter" value="${s}" ${filter === s ? 'checked' : ''}><span>${s ? SPORTS[s] : 'All'}</span></label>`).join('')}</div><input id="search" type="search" placeholder="Search notes" aria-label="Search notes" value="${esc(search)}" style="flex:1 1 180px;width:auto"></div>
   <div id="log-list">${logList()}</div></div></section>`;
 }
@@ -423,9 +423,9 @@ function profileForm() {
 }
 
 /* ---------- files ---------- */
-const FREE_ROUTES = [
+const FREE_ROUTES = [                                                      // Strava's full archive is for years of history; stravaForm handles the regular top-up
   ['Apple Watch and Apple Fitness', ['On your iPhone, open the <b>Health</b> app and tap your picture, top right.', 'Tap <b>Export All Health Data</b>. It can take a few minutes.', 'Choose <b>Save to Files</b>, then pick <b>export.zip</b> below.'], 'Every workout in the Fitness app is included. The file is read on your device, and only workouts, average resting heart rate and age are kept.'],
-  ['Strava', ['On strava.com in a browser, go to <b>Settings</b>, then <b>My Account</b>.', 'Under <b>Download or Delete Your Account</b>, choose <b>Get Started</b>, then <b>Request Your Archive</b>. Do not press the delete button.', 'Strava emails you a zip. Pick it below, no need to open it.'], 'Works with a free Strava account.'],
+  ['Strava, full history', ['On strava.com in a browser, go to <b>Settings</b>, then <b>My Account</b>.', 'Under <b>Download or Delete Your Account</b>, choose <b>Get Started</b>, then <b>Request Your Archive</b>. Do not press the delete button.', 'Strava emails you a zip. Pick it below, no need to open it.'], 'Only worth it once, for years of history. For regular updates use <b>Sync from Strava</b> on the Log page.'],
   ['Garmin, Coros, Polar, Suunto and others', ['Open a workout on the watch maker\'s website.', 'Export it as <b>TCX</b> or <b>GPX</b>. TCX is best.', 'Pick one or more files below.'], '']
 ];
 function importForm() {
@@ -435,8 +435,46 @@ function importForm() {
     <p id="i-out" class="soft" role="status" style="margin-top:14px"></p>
     <div class="actions"><button class="main" data-act="pick">Choose files</button><button data-act="close">Cancel</button></div></div>`);
 }
+/* Put activities into `add`, skipping ones already logged or older than `since`. */
+function mergeNew(list, since, add) {
+  const byDay = {}, out = { count: 0, dup: 0, old: 0 };
+  const logged = Store.acts.map(x => add['a-' + x.id] || x), waiting = Object.keys(add).filter(k => k.startsWith('a-') && !logged.includes(add[k])).map(k => add[k]);
+  [...logged, ...waiting].forEach(x => (byDay[x.date] ||= []).push(x));
+  for (const a of list) {
+    if (a.date > F.t) continue;
+    if (a.date < since) { out.old++; continue; }
+    const near = [-1, 0, 1].flatMap(i => byDay[E.addDays(a.date, i)] || []), same = near.find(x => Importers.isDuplicate(a, x));
+    if (same) {                                                           // keep the first copy, but fill gaps such as heart rate
+      out.dup++; const more = {}; if (a.hr && !same.hr) more.hr = a.hr; if (a.start && !same.start) more.start = a.start; if (a.dist && !same.dist) more.dist = a.dist;
+      if (Object.keys(more).length) add['a-' + same.id] = { ...(add['a-' + same.id] || same), ...more };
+      continue;
+    }
+    const id = newId(), rec = { id, at: Date.now(), type: a.sport === 'run' && a.dist >= 16000 ? 'long' : 'easy', ...a };
+    add['a-' + id] = rec; (byDay[a.date] ||= []).push(rec); out.count++;
+  }
+  return out;
+}
+/* Strava charges for its API, so this reads the list a person copies from their own activities page. */
+function stravaForm() {
+  const newest = F.acts[0];
+  show(`<form id="f-strava" novalidate><h2 id="dlg-title">Sync from Strava</h2><p class="soft">Free, and quickest on a computer. Only new activities are added.</p>
+    <ol class="how" style="margin-top:14px"><li>Open <a href="https://www.strava.com/athlete/training" target="_blank" rel="noopener">your Strava activities</a>.${newest ? ` Your log runs to ${date(newest.date)}, so the first page is usually enough.` : ' Repeat for each page of older ones.'}</li><li>Select the whole page and copy it: Ctrl+A then Ctrl+C, or Cmd+A then Cmd+C on a Mac.</li><li>Come back and paste it here.</li></ol>
+    ${field('v-text', 'Paste here', '<textarea id="v-text" rows="4" spellcheck="false" autocomplete="off"></textarea>')}
+    <div id="v-out" role="status" style="margin-top:12px"></div><p class="err" id="err" role="alert"></p>
+    <div class="actions"><button class="main" id="v-add" disabled>Add activities</button><button type="button" data-act="close">Cancel</button><button type="button" class="quiet push" data-act="import">Import a file instead</button></div></form>`, 'strava');
+  let add = {}, found = { count: 0 };
+  const upd = () => {
+    const text = val('v-text'), list = text ? Importers.parseStravaPage(text, F.t, !/^en-US/i.test(navigator.language)) : [];
+    add = {}; found = mergeNew(list, '2000-01-01', add); const fresh = Object.values(add).filter(x => !Store.acts.some(y => y.id === x.id));
+    $('#v-add').disabled = !found.count; $('#v-add').textContent = found.count ? `Add ${found.count} ${found.count === 1 ? 'activity' : 'activities'}` : 'Add activities';
+    $('#v-out').innerHTML = !text ? '' : !list.length ? '<p>No activities found in that text. Copy the whole My Activities page, with Strava set to English.</p>'
+      : `<p><b>${found.count} new</b>${found.dup ? `, ${found.dup} already in your log` : ''}</p><ul class="list" style="max-height:260px;overflow:auto">${fresh.slice(0, 50).map(a => `<li style="padding:8px 0" class="row between"><span>${dot(a.sport)}${esc(a.notes || SPORTS[a.sport])}<small class="soft" style="display:block">${SPORTS[a.sport]}, ${date(a.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small></span><span class="num">${[fmtDist(a.sport, a.dist), hms(a.dur)].filter(Boolean).join(', ')}</span></li>`).join('')}</ul>${fresh.length > 50 ? `<p class="soft">and ${fresh.length - 50} more</p>` : ''}`;
+  };
+  dlg.oninput = upd; $('#v-text').focus();
+  $('#f-strava').onsubmit = e => { e.preventDefault(); if (!found.count) return; dlg.close(); Store.setMany(add); toast(`${found.count} ${found.count === 1 ? 'activity' : 'activities'} added from Strava. Mark any races as Race so they set your paces.`); };
+}
 async function importFiles(files) {
-  const since = E.addDays(F.t, -(+val('i-since') || 365)), known = Store.acts.slice(), add = {}, bad = []; let count = 0, dup = 0, old = 0, prof = null;
+  const since = E.addDays(F.t, -(+val('i-since') || 365)), add = {}, bad = []; let count = 0, dup = 0, old = 0, prof = null;
   const say = m => { const o = $('#i-out'); if (o) o.textContent = m; };
   for (const f of files) {
     try {
@@ -448,19 +486,7 @@ async function importFiles(files) {
         const r = await (/zip$/i.test(f.name) ? Importers.parseZip : Importers.parseApple)(f, progress); list = r.list;
         if ((r.age >= 10 && r.age <= 100 && !Store.profile.age) || (r.restHr && !Store.profile.restHr)) prof = { ...Store.profile, ...(r.age >= 10 && r.age <= 100 && !Store.profile.age ? { age: r.age } : {}), ...(r.restHr && !Store.profile.restHr ? { restHr: r.restHr } : {}) };
       } else list = Importers.parseFile(f.name, await f.text());
-      const byDay = {}; known.forEach(x => (byDay[x.date] ||= []).push(x));
-      for (const a of list) {
-        if (a.date > F.t) continue;
-        if (a.date < since) { old++; continue; }
-        const near = [-1, 0, 1].flatMap(i => byDay[E.addDays(a.date, i)] || []), same = near.find(x => Importers.isDuplicate(a, x));
-        if (same) {                                                       // keep the first copy, but fill gaps such as heart rate
-          dup++; const more = {}; if (a.hr && !same.hr) more.hr = a.hr; if (a.start && !same.start) more.start = a.start; if (a.dist && !same.dist) more.dist = a.dist;
-          if (Object.keys(more).length) { Object.assign(add['a-' + same.id] = { ...(add['a-' + same.id] || same) }, more); }
-          continue;
-        }
-        const id = newId(), rec = { id, at: Date.now(), type: a.sport === 'run' && a.dist >= 16000 ? 'long' : 'easy', ...a };
-        add['a-' + id] = rec; (byDay[a.date] ||= []).push(rec); known.push(rec); count++;
-      }
+      const m = mergeNew(list, since, add); count += m.count; dup += m.dup; old += m.old;
     } catch (e) { bad.push(f.name); }
   }
   if (prof && !add.profile) add.profile = prof;
@@ -587,7 +613,7 @@ function toast(msg, undo) {
   el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, undo ? 9000 : 5000);
 }
 const ACTS = {
-  goal: goalForm, log: () => logForm(), close: () => dlg.close(), import: importForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
+  goal: goalForm, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
   injury: () => healthForm({ kind: 'injury' }), illness: () => healthForm({ kind: 'illness' }), condition: () => healthForm({ kind: 'condition' }),
   more: () => { shown += 100; $('#log-list').innerHTML = logList(); },
   sample: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData()); location.hash = '#today'; }, endsample: () => Store.endSample(),
@@ -641,7 +667,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && F.
 function start(saved) {
   Store.init(render); render();
   if (saved && saved.form) {                                               // the page was updated while a form was open: put it back
-    const f = { log: logForm, goal: goalForm, profile: profileForm, health: healthForm, check: checkForm }[saved.form.name];
+    const f = { log: logForm, goal: goalForm, profile: profileForm, health: healthForm, check: checkForm, strava: stravaForm }[saved.form.name];
     const put = ticks => (saved.vals || []).forEach(([id, v]) => { const el = document.getElementById(id); if (el && (typeof v === 'boolean' || !ticks)) el[typeof v === 'boolean' ? 'checked' : 'value'] = v; });
     const refresh = name => dlg.oninput && dlg.oninput({ target: { name } });
     if (f) { f(saved.form.arg); put(true); refresh('sport'); put(false); refresh(); }   // sport and goal first: they decide units and options

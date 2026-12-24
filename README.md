@@ -18,8 +18,11 @@ All routes are free. The app shows the steps under **Log > Import**.
 | From | File |
 |---|---|
 | Apple Watch, Apple Fitness | `export.zip` from the iPhone Health app. Read on your device; only workouts, average resting heart rate and age are kept |
-| Strava (free account) | The archive zip Strava emails you, or its `activities.csv` |
+| Strava, regular top-ups | **Log > Sync from Strava**: copy your My Activities page and paste it. No heart rate, since that page does not show it |
+| Strava, full history | The archive zip Strava emails you, or its `activities.csv` |
 | Garmin, Coros, Polar, Suunto and others | TCX or GPX |
+
+Strava has required a paid subscription for any use of its API since June 2026, so automatic syncing is not offered.
 
 Importing again skips workouts already in the log. A website cannot read Apple Health live: Apple only allows that for apps installed from the App Store. **Plan > Add to calendar** puts sessions on an iPhone and Apple Watch calendar.
 

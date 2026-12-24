@@ -21,6 +21,7 @@ function haversine(a, b) {
 const all = (el, tag) => [...el.getElementsByTagNameNS('*', tag)];
 const num = (el, tag) => { const n = all(el, tag)[0]; return n ? parseFloat(n.textContent) : NaN; };
 const avg = xs => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : undefined;
+const METRES = { km: 1000, m: 1, mi: 1609.344, yd: 0.9144, ft: 0.3048 };
 const human = s => String(s || '').replace(/^HKWorkoutActivityType/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').trim();
 
 /* ---------- TCX and GPX ---------- */
@@ -83,10 +84,50 @@ function parseStravaCsv(text) {
   });
 }
 
+/* ---------- text copied from Strava's "My Activities" page ----------
+   A copied page is a loose run of cells and buttons, so rows are found by their dates, then read outwards:
+   sport just before the date; title, moving time and distance after it. */
+const WD = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const iso = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); return m >= 1 && m <= 12 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : null; };
+/* Every reading of a date cell that is possible, tagged by order, so 3/4 can be settled by its weekday or its neighbours. */
+function dateReadings(cell, today) {
+  const s = cell.toLowerCase().trim();
+  if (/^today\b/.test(s)) return [{ date: today }];
+  if (/^yesterday\b/.test(s)) return [{ date: new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10) }];
+  const m = /^(?:(sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?,?\s+)?(.+)$/.exec(s), wd = m[1] ? WD.indexOf(m[1]) : -1, b = m[2]; let out = [], n;
+  const year = y => y < 100 ? 2000 + y : y;
+  if ((n = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(b))) out = [{ date: iso(+n[1], +n[2], +n[3]) }];
+  else if ((n = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d\d)$/.exec(b))) out = [{ order: 'mdy', date: iso(year(+n[3]), +n[1], +n[2]) }, { order: 'dmy', date: iso(year(+n[3]), +n[2], +n[1]) }];
+  else if ((n = /^([a-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})$/.exec(b))) out = [{ date: iso(+n[3], MON.indexOf(n[1]) + 1, +n[2]) }];
+  else if ((n = /^(\d{1,2}) ([a-z]{3})[a-z]*\.?,? (\d{4})$/.exec(b))) out = [{ date: iso(+n[3], MON.indexOf(n[2]) + 1, +n[1]) }];
+  return out.filter(x => x.date && x.date <= today && (wd < 0 || new Date(x.date).getUTCDay() === wd));
+}
+const seconds = c => { let m; if (/^\d+(:\d\d){1,2}$/.test(c)) return c.split(':').reduce((a, b) => a * 60 + +b, 0); if (/\d\s*[hms]/i.test(c) && (m = /^(?:(\d+)\s*h\w*)?\s*(?:(\d+)\s*m(?:in\w*)?)?\s*(?:(\d+)\s*s\w*)?$/i.exec(c))) return (m[1] || 0) * 3600 + (m[2] || 0) * 60 + +(m[3] || 0); return 0; };
+function metres(c) {
+  const m = /^([\d.,\s]+?)\s*(km|mi|m|yd|yds)$/i.exec(c); if (!m) return null;
+  let v = m[1].replace(/\s/g, ''); v = /\./.test(v) || /,\d{3}$/.test(v) ? v.replace(/,/g, '') : v.replace(',', '.');
+  return parseFloat(v) * METRES[m[2].toLowerCase().replace('yds', 'yd')];
+}
+const SPORT_WORD = /^((virtual|trail|e-?bike|mountain bike|gravel|indoor|track|open water|pool|weight|alpine|nordic|backcountry|stair|inline|ice|stand up|roller)\s)?(run|ride|swim|rowing|row|walk|hike|workout|training|yoga|pilates|elliptical|crossfit|kayaking|canoeing|ski|skate|stepper|paddling|soccer|tennis|squash|badminton|pickleball|golf|snowboard|snowshoe|rock climb|hiit|high intensity interval training)$/i;
+function parseStravaPage(text, today, preferDmy) {
+  const cells = text.split(/[\t\r\n]+/).map(c => c.trim()).filter(Boolean), rows = [];
+  cells.forEach((c, i) => { if (c.length < 32) { const r = dateReadings(c, today); if (r.length) rows.push({ i, r }); } });
+  const vote = { mdy: 0, dmy: 0 };
+  rows.forEach(({ r }) => { if (r.length === 1 && r[0].order) vote[r[0].order]++; });
+  const order = vote.dmy === vote.mdy ? (preferDmy ? 'dmy' : 'mdy') : vote.dmy > vote.mdy ? 'dmy' : 'mdy';
+  return clean(rows.map(({ i, r }, k) => {
+    const end = k + 1 < rows.length ? rows[k + 1].i : cells.length, begin = k ? rows[k - 1].i + 1 : 0;
+    let t = i + 1; while (t < end && !seconds(cells[t])) t++;
+    if (t >= end) return null;
+    let sport = null; for (let j = i - 1; j >= Math.max(begin, i - 3) && !sport; j--) if (SPORT_WORD.test(cells[j])) sport = cells[j];
+    const title = t > i + 1 ? cells[i + 1] : '', kind = sport ? sportOf(sport) : sportOf(title);
+    return { sport: kind, date: (r.find(x => x.order === order) || r[0]).date, dist: metres(cells[t + 1] || '') || 0, dur: seconds(cells[t]), notes: (title || sport || '').slice(0, 200) };
+  }));
+}
+
 /* ---------- Apple Health export ---------- */
 const decode = s => s.replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'" }[e]));
 const attrs = tag => { const o = {}; for (const m of tag.matchAll(/([\w:]+)="([^"]*)"/g)) o[m[1]] = decode(m[2]); return o; };
-const METRES = { km: 1000, m: 1, mi: 1609.344, yd: 0.9144, ft: 0.3048 };
 const SECONDS = { min: 60, s: 1, sec: 1, hr: 3600, h: 3600 };
 /* "2026-06-03 07:12:00 +0100": the date as the watch showed it, plus the instant. */
 const appleTime = s => Date.parse(String(s).replace(/^(\S+) (\S+) ([+-]\d\d)(\d\d)$/, '$1T$2$3:$4'));
@@ -190,7 +231,7 @@ function isDuplicate(a, b) {
   if (a.start && b.start) return Math.abs(a.start - b.start) < 180000;
   return a.date === b.date && Math.abs(a.dur - b.dur) <= 0.1 * b.dur + 30 && Math.abs((a.dist || 0) - (b.dist || 0)) <= 0.06 * (b.dist || 0) + 50;
 }
-const api = { parseFile, parseApple, parseZip, appleScanner, isDuplicate, sportOf, clean };
+const api = { parseFile, parseApple, parseZip, parseStravaPage, appleScanner, isDuplicate, sportOf, clean };
 root.Importers = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

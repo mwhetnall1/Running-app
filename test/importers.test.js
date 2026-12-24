@@ -34,3 +34,20 @@ test('duplicates by start time, or by similarity when typed by hand', () => {
   assert.ok(I.isDuplicate({ ...w, start: 1e12 + 60000, dur: 2900 }, w)); assert.ok(!I.isDuplicate({ ...w, start: 1e12 + 9e6 }, w));
   assert.ok(I.isDuplicate(w, { sport: 'run', date: '2026-06-03', dist: 8200, dur: 2600 }));
 });
+
+const PAGE = rows => 'Dashboard\nTraining\nMy Activities\nKeywords\nSport\tDate\tTitle\tTime\tDistance\tElevation\n' + rows + '\n1-20 of 312\n© 2026 Strava';
+test('pasted Strava page: messy cells, sports and units', () => {
+  const p = I.parseStravaPage(PAGE([
+    'Run\tWed, 6/3/2026\tMorning Run\t45:12\t8.02 km\t35 m\t41\tEdit\tDelete\tShare', 'Rowing\nTue, 6/2/2026\nErg 5k\n20:05\n5,000 m\n0 m\nShare',
+    'Ride\tMon, 6/1/2026\tCommute\t1:02:03\t15.5 mi\t300 ft', 'Weight Training\tSun, 5/31/2026\tGym\t40:00\t\t', 'Swim\tSat, 5/30/2026\tRide home, not a ride\t30:00\t1,500 m\t'].join('\n')), '2026-06-04');
+  assert.deepEqual(p.map(a => [a.sport, a.date, a.dist, a.dur, a.notes]), [['run', '2026-06-03', 8020, 2712, 'Morning Run'], ['row', '2026-06-02', 5000, 1205, 'Erg 5k'], ['bike', '2026-06-01', 24945, 3723, 'Commute'], ['other', '2026-05-31', 0, 2400, 'Gym'], ['swim', '2026-05-30', 1500, 1800, 'Ride home, not a ride']]);
+});
+test('pasted Strava page: day and month order comes from weekdays, then neighbours, then locale', () => {
+  const d = (rows, dmy) => I.parseStravaPage(rows.map(x => `Run\t${x}\tRun\t30:00\t5,5 km`).join('\n'), '2026-12-24', dmy).map(a => a.date);
+  assert.deepEqual(d(['Wed, 03/06/2026']), ['2026-06-03']); assert.deepEqual(d(['Wed, 6/3/2026'], true), ['2026-06-03']);
+  assert.deepEqual(d(['23/06/2026', '03/06/2026']), ['2026-06-23', '2026-06-03']);
+  assert.deepEqual(d(['03/06/2026'], true), ['2026-06-03']); assert.deepEqual(d(['03/06/2026'], false), ['2026-03-06']);
+  assert.deepEqual(d(['Today', 'Yesterday', 'Jun 3, 2026', '3 June 2026']), ['2026-12-24', '2026-12-23', '2026-06-03', '2026-06-03']);
+  assert.equal(I.parseStravaPage('Run\t3/6/2026\tx\t30:00\t5,5 km', '2026-12-24')[0].dist, 5500);
+  assert.deepEqual(I.parseStravaPage('hello\nMay 1:20 nothing here', '2026-12-24'), []);
+});
