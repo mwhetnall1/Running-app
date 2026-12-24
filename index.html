@@ -2,18 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Lane One</title>
-<meta name="claude:search" content="Lane One is a training log and plan builder for running, rowing and other cardio. A person logs activities, sets a race goal such as a 10K, marathon or 2k row, and gets a week-by-week plan with target paces that update from their results. It also keeps an injury and health log that eases the plan, and imports Apple Health, Strava, TCX and GPX files. Brick-red running-track look with a season chart and race predictions. Also known as a running coach app, workout tracker or training diary.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#a83420">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<title>Tuned</title>
+<meta name="claude:search" content="Tuned is a training log and plan builder for running, rowing and other cardio. A person logs activities, sets a race goal such as a 10K, marathon or 2k row, and gets a week-by-week plan with target paces that update from their results. It also keeps an injury and health log that eases the plan, and imports Apple Health, Strava, TCX and GPX files. Calm neutral design with a planned-against-done week strip, season chart and race predictions. Also known as a running coach app, workout tracker or training diary.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f4f6">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1012">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="brand" href="#today">Lane One</a>
-  <nav aria-label="Main"><a href="#today">Today</a><a href="#plan">Plan</a><a href="#log">Log</a><a href="#progress">Progress</a><a href="#health">Health</a></nav>
-  <button id="profile-btn" class="quiet">Profile</button>
+  <a class="brand" href="#home" aria-label="Tuned, home"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="cut" maskUnits="userSpaceOnUse" x="-4" y="-4" width="34" height="34"><path d="M-4-4H30V30H-4Z" fill="#fff"/><path d="M24.60 -1.20L14.32 15.06L8.95 16.44L9.68 10.94Z" stroke="#000" stroke-width="2.3" stroke-linejoin="miter" stroke-miterlimit="2"/></mask><g mask="url(#cut)"><path d="M6.99 21.00L2.80 16.81L2.80 9.19L8.19 3.80L15.81 3.80L21.20 9.19L21.20 16.81L17.01 21.00" fill="none" stroke="currentColor" stroke-width="4.2" stroke-miterlimit="4"/></g><path d="M24.60 -1.20L14.32 15.06L8.95 16.44L9.68 10.94Z" fill="currentColor"/></svg><svg class="word" viewBox="-14 0 116 20" aria-hidden="true"><g fill="currentColor" transform="translate(5 0) skewX(-14)"><path d="M-9 0H17L15.2 5H11.5V20H6V5H-6.5Z"/><path d="M19.5 0H25V15H31V0H36.5V15.5L32 20H23.5L19.5 16Z"/><path d="M39.5 0H45L51.5 11V0H57V20H51.5L45 9V20H39.5Z"/><path d="M60 0H76.5L74.7 5H65.5V7.7H73V12.3H65.5V15H76.5L74.7 20H60Z"/><path fill-rule="evenodd" d="M79 0H91L96.5 5.5V14.5L91 20H79ZM84.5 5V15H88.5L91 12.5V7.5L88.5 5Z"/></g></svg></a>
+  <nav aria-label="Main">
+    <a href="#home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Home</a>
+    <a href="#log"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>Log</a>
+    <a href="#progress"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 15l4-5 3 3 5-7"/></svg>Progress</a>
+    <a href="#health"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15 4 9.2A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 8 2.2C20 15 12 20 12 20z"/></svg>Health</a>
+  </nav>
+  <button id="profile-btn" aria-label="Profile"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.2-4 4.2-6 8-6s6.8 2 8 6"/></svg><span>Profile</span></button>
 </div></header>
 <main id="view"></main>
 <footer><div class="wrap"><span id="status" role="status"></span><span>Training guidance, not medical advice. Stop and get help for chest pain, faintness or a pain that changes your stride.</span></div></footer>

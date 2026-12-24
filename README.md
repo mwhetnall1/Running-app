@@ -1,4 +1,4 @@
-# Lane One
+# Tuned
 
 A training log and plan builder for running, rowing and other cardio. It is a plain website: no build step, no accounts, no dependencies, and nothing to pay for.
 
@@ -6,30 +6,39 @@ A training log and plan builder for running, rowing and other cardio. It is a pl
 
 ## Run it
 
-Download the repository and open `index.html` in a browser. Nothing to install. Your data stays in that browser, so use **Log > Back up** now and then.
+Download the repository and open `index.html` in a browser. Nothing to install. Your data stays in that browser, so use **Log > More > Back up** now and then.
 
 To use it on a phone, host the folder on any static host (for example GitHub Pages: Settings > Pages > Deploy from a branch). It can then be added to the home screen and works offline.
 Published as a Claude artifact, it also syncs to a private database for each signed-in person.
 
+## Screens
+
+| Screen | Shows |
+|---|---|
+| Home | Today's session, this week, the plan, the race estimate and every week. Drag a session to another day, or open it and change its date |
+| Log | Activities by month, with search. Importing, Strava and backup are under **More** |
+| Progress | Fitness trend, training time, effort and race predictions |
+| Health | What you can do today, injuries, illness, conditions and history |
+
 ## Import workouts
 
-All routes are free. The app shows the steps under **Log > Import**.
+All routes are free. The app shows the steps under **Log > More > Import files**.
 
 | From | File |
 |---|---|
 | Apple Watch, Apple Fitness | `export.zip` from the iPhone Health app. Read on your device; only workouts, average resting heart rate and age are kept |
 | Apple Watch, new workouts | An iPhone Shortcut that opens `#add=...` when a workout ends. See below |
-| Strava, regular top-ups | **Log > Sync from Strava**: copy your My Activities page and paste it. No heart rate, since that page does not show it |
+| Strava, regular top-ups | **Log > More > Sync from Strava**: copy your My Activities page and paste it. No heart rate, since that page does not show it |
 | Strava, full history | The archive zip Strava emails you, or its `activities.csv` |
 | Garmin, Coros, Polar, Suunto and others | TCX or GPX |
 
 Strava has required a paid subscription for any use of its API since June 2026, so automatic syncing is not offered.
 
-Importing again skips workouts already in the log. A website cannot read Apple Health live: Apple only allows that for apps installed from the App Store. **Plan > Add to calendar** puts sessions on an iPhone and Apple Watch calendar.
+Importing again skips workouts already in the log. A website cannot read Apple Health live: Apple only allows that for apps installed from the App Store. **Home > Manage plan > Add to calendar** puts sessions on an iPhone and Apple Watch calendar.
 
 ### iPhone Shortcut
 
-Needs the app at its own web address, such as GitHub Pages. Steps are under **Log > Import > Add new workouts automatically**.
+Needs the app at its own web address, such as GitHub Pages. Steps are under **Log > More > Apple Watch Shortcut**.
 
 The Shortcut opens `https://<address>/#add=` followed by URL-encoded text, one workout per line:
 
@@ -68,6 +77,7 @@ node --test test/*.test.js
 | Running fitness and race times | Daniels & Gilbert VDOT equations, tested against published VDOT 50 values |
 | Training paces | Easy 62-72% of VDOT, threshold 88%, intervals 97.5%, repetitions at mile pace |
 | Marathon prediction | Slowed for low mileage. Standard formulas were at least 10 min too fast for half of recreational runners ([Vickers & Vertosick 2016](https://consensus.app/papers/details/w:fd801e6e-5c9b-4c72-9c2a-a2f6355513ac/?utm_source=claude_desktop)). The size of the correction (10% at 25 km a week, none at 80) is a **rule of thumb** |
+| Race estimate range | One standard deviation either side of the estimate: running 2% up to 10K and 3% beyond, rowing 1%, from published race-to-race variation. Widening it when the source race is a different distance is a **judgement** |
 | Long-run limit | At most 10% beyond the longest run of the previous 30 days ([Frandsen et al. 2025](https://consensus.app/papers/details/w:2232269e-aa05-4cef-a210-10570472259c/?utm_source=claude_desktop)). That study found no link with week-to-week ratios, so no acute:chronic score is shown |
 | Rowing power | Concept2: watts = 2.80 / pace³ |
 | Rowing predictions | Paul's law: 5 s/500 m slower per doubling of distance |
