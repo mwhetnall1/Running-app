@@ -367,6 +367,7 @@ function buildPlan(o) {
   const fit = o.fit || (run ? 32 : 135);                                 // cautious default, for sizing only
   const paces = run ? runPaces(fit, o.vol) : null;
   const start = monday(today);
+  const newStarter = (o.vol || 0) < (run ? 12 : 60);
   const nWeeks = Math.floor(diffDays(start, o.date) / 7) + 1;
 
   // Volume: grow about 7% a week (10% while small) from where you are, never forced past the cap for your training days.
@@ -416,7 +417,7 @@ function buildPlan(o) {
     // Every other peak week the long run carries race pace, so it counts as a hard session
     const paceLong = !taper && !cut && phase === 'peak' && (o.goal === 'marathon' || o.goal === 'half') && L >= 13 && i % 2 === 0;
     if (cut || paceLong || phase === 'taper') want = Math.min(want, 1);
-    if (i === 0 && (o.vol || 0) < (run ? 12 : 60)) want = 0;             // new starters settle in first
+    if (i === 0 && newStarter) want = null;             // new starters settle in first
     const zone = 'race', test = cut && cuts % 2 === 1 && out > 3;
     const phaseKey = taper ? 'peak' : phase, qV = taper || cut ? V * 0.8 : V;
 
@@ -488,7 +489,7 @@ function buildPlan(o) {
     let week = base;
     if (style !== 'balanced' && !taper) {
       // Polarised on few days: one hard day, and a race-pace long run is that day
-      const w = style === 'polarised' && nDays < 5 ? (paceLong ? null : Math.min(want, 1)) : want;
+      const w = style === 'polarised' && nDays < 5 ? (paceLong || want === null ? null : Math.min(want, 1)) : want;
       week = run ? fitVolume(fix => compose(style, w, fix, base.cross), base.km, asIs) : compose(style, w, asIs, base.cross);
     }
     for (const x of week.list) add(...x);

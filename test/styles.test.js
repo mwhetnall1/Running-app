@@ -13,10 +13,11 @@ const name = (o, st) => `${o.goal} ${st} days=${o.days} vol=${o.vol} ${o.today} 
 const each = fn => { for (const o of cases) { const base = E.buildPlan(o); for (const st of NEW) fn(E.buildPlan({ ...o, style: st }), base, o, st, name(o, st)); } };
 const early = w => w.phase !== 'taper' && w.phase !== 'race';
 
-test('Balanced is unchanged: same output as the engine before styles were added', () => {
+const starter = o => o.vol < (E.GOALS[o.goal].sport === 'run' ? 12 : 60);
+test('Balanced is unchanged for everyone but new starters: same output as the engine before styles were added', () => {
   const h = crypto.createHash('sha256');
-  for (const o of cases) { const p = JSON.stringify(E.buildPlan(o)); h.update(p); for (const style of ['balanced', 'nonsense', 'constructor', null]) assert.equal(JSON.stringify(E.buildPlan({ ...o, style })), p); }
-  assert.equal(h.digest('hex'), '6554262ac0300de5e5187b5f1f7e42a076b0e5061f69ff30695042562ace15dd');
+  for (const o of cases) { const p = JSON.stringify(E.buildPlan(o)); if (!starter(o)) h.update(p); for (const style of ['balanced', 'nonsense', 'constructor', null]) assert.equal(JSON.stringify(E.buildPlan({ ...o, style })), p); }
+  assert.equal(h.digest('hex'), 'f49034287b34c856c1a8a6caec049f3b9fc78146cf2bc5c01612953a9a6c29c6');
 });
 test('every session has a length, and hard and long days are never back to back', () => each((p, base, o, st, id) => {
   for (const s of p.sessions) assert.ok(s.race || (s.dur > 0 && s.steps.length && s.steps.every(x => (x.d || x.t) > 0 && (!x.n || x.n >= 2))), id + s.title);
@@ -71,4 +72,13 @@ test('injuries, illness and conditions ease every style', () => {
     const heart = { kind: 'condition', what: 'heart', start: '2026-01-01' };
     assert.ok(H.adaptPlan(raw, [heart], T).every(s => s.race || s.steps.every(x => ['easy', 'ut2', 'xeasy'].includes(x.z)))); assert.deepEqual(H.adaptPlan(raw, [{ ...heart, cleared: true }], T), raw);
   }
+});
+test('new starters have no hard session in week one, in any style, and do have them later', () => {
+  let n = 0;
+  for (const o of cases.filter(starter)) for (const style of ['balanced', ...NEW]) {
+    const p = E.buildPlan({ ...o, style }), w1 = p.sessions.filter(s => s.wk === 1 && !s.race && E.diffDays(s.date, o.date) > 6);
+    assert.ok(w1.every(s => s.kind === 'easy' || s.kind === 'long'), name(o, style)); n += w1.length;
+    if (p.weeks.length > 6) assert.ok(p.sessions.some(s => HARD.includes(s.kind) && s.wk > 1 && s.wk < 6), name(o, style));
+  }
+  assert.ok(n > 500);
 });
