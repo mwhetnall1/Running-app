@@ -65,7 +65,10 @@ function rowSplits(split2k) {
     tr: [at(0.90), at(1.0)], race: split2k, an: [at(1.08), at(1.25)]
   };
 }
-const ROW_RATE = { ut2: '18-20', ut1: '20-22', at: '24-26', tr: '26-30', race: '30-34', an: '32-36' };
+const ROW_RATE = { ut2: '18-20', ut1: '20-22', at: '24-26', tr: '26-30', race: '30-34', an: '32-36' }, RACE_RATE = { row2k: '30-34', row5k: '26-30', row6k: '26-30', row10k: '24-28' };
+const strokeRate = (z, goal) => z === 'race' && RACE_RATE[goal] || ROW_RATE[z];
+/* On the water: distance pieces become the time they take at about 2:00 per 500 m, because boat, wind and stream change speed. */
+const onWater = steps => steps.map(({ d, ...x }) => d ? { ...x, t: d < 400 ? Math.max(30, Math.round(d * 0.24 / 15) * 15) : Math.round(d * 0.24 / 60) * 60 } : x);
 
 /* ---------- heart rate ---------- */
 const maxHr = p => p.maxHr || (p.age ? Math.round(208 - 0.7 * p.age) : null);   // Tanaka 2001
@@ -138,7 +141,7 @@ function estimateFitness(acts, profile, sport, today, entered) {
     if (run && (v < 12 || v > 88)) return;                               // GPS or typing error
     c.push({ v, max: isMax(a), date: a.date, dist: a.dist, dur: a.dur, w: 1 - age / WINDOW, fade: Math.min(1, (WINDOW - age) / FADE) });
   };
-  for (const a of acts) if (a.sport === sport && (isMax(a) || isHardEffort(a))) add(a);
+  for (const a of acts) if (a.sport === sport && !a.water && (isMax(a) || isHardEffort(a))) add(a);   // boat speed says nothing certain about erg speed
   const b = profile && profile.bench && profile.bench[sport];
   if (b && b.date && !acts.some(a => a.sport === sport && isMax(a) && a.date === b.date && Math.abs(a.dist / b.dist - 1) < 0.02)) add({ ...b, type: 'race' });
   if (!c.length) return null;
@@ -157,7 +160,7 @@ function estimateFitness(acts, profile, sport, today, entered) {
 /* The person's own easy pace (sec/km) or split (sec/500 m): the middle of their last few easy and long sessions. */
 function usualEasy(acts, sport, today) {
   const per = sport === 'run' ? 1000 : 500, from = addDays(today, -60);
-  const l = acts.filter(a => a.sport === sport && (a.type === 'easy' || a.type === 'long') && !(a.rpe > 4) && !a.review && a.date > from && a.date <= today && a.dist >= 1000 && a.dur > 0)
+  const l = acts.filter(a => a.sport === sport && (a.type === 'easy' || a.type === 'long') && !(a.rpe > 4) && !a.review && !a.water && a.date > from && a.date <= today && a.dist >= 1000 && a.dur > 0)
     .sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 7).map(a => a.dur / a.dist * per).sort((a, b) => a - b);
   return l.length ? (l[(l.length - 1) >> 1] + l[l.length >> 1]) / 2 : null;
 }
@@ -231,7 +234,9 @@ const GOALS = {
   half:     { sport: 'run', name: 'Half marathon', dist: 21097.5, weeks: 12, minWeeks: 8, perDay: 12.5, cap: 75, long: 21, need: 14, longMin: 135, taper: [0.60, 0.80] },
   marathon: { sport: 'run', name: 'Marathon', dist: 42195, weeks: 18, minWeeks: 12, perDay: 15, cap: 95, long: 32, need: 24, longMin: 180, taper: [0.55, 0.75] },
   row2k:    { sport: 'row', name: '2k row', dist: 2000, weeks: 10, minWeeks: 5, perDay: 60, cap: 360, long: 80, need: 40, longMin: 80, taper: [0.60] },
-  row5k:    { sport: 'row', name: '5k row', dist: 5000, weeks: 10, minWeeks: 5, perDay: 62, cap: 380, long: 90, need: 45, longMin: 90, taper: [0.65] }
+  row5k:    { sport: 'row', name: '5k row', dist: 5000, weeks: 10, minWeeks: 5, perDay: 62, cap: 380, long: 90, need: 45, longMin: 90, taper: [0.65] },
+  row6k:    { sport: 'row', name: '6k row', dist: 6000, weeks: 10, minWeeks: 5, perDay: 62, cap: 380, long: 90, need: 45, longMin: 90, taper: [0.65] },
+  row10k:   { sport: 'row', name: '10k row', dist: 10000, weeks: 12, minWeeks: 6, perDay: 65, cap: 400, long: 100, need: 60, longMin: 100, taper: [0.65] }
 };
 
 /* ---------- the one calculation behind every prediction and target pace ----------
@@ -413,6 +418,8 @@ function rowQuality(kind, V, prog, goalPaceZone) {
     case 'tr': return { title: '1000 m intervals', kind: 'hard', why: 'A 2k is roughly 80% aerobic. These repeats raise your maximal oxygen uptake.', steps: wrap([{ n: V < 150 ? 3 : prog > 0.5 ? 5 : 4, d: 1000, z: 'tr', r: 270, label: 'Hard, hold your split' }]) };
     case 'race2k': return { title: '500 m race-pace intervals', kind: 'hard', why: 'Locks in your target split and stroke rate.', steps: wrap([{ n: V < 150 ? 5 : prog > 0.5 ? 8 : 6, d: 500, z: goalPaceZone, r: 150, label: 'Race split' }]) };
     case 'race5k': return { title: '5k-pace intervals', kind: 'threshold', why: 'Rehearses race split in manageable blocks.', steps: wrap([{ n: V < 150 ? 3 : 4, d: 1500, z: goalPaceZone, r: 180, label: 'Race split' }]) };
+    case 'race6k': return { title: '6k-pace intervals', kind: 'threshold', why: 'Rehearses race split in manageable blocks.', steps: wrap([{ n: V < 150 ? 2 : prog > 0.5 ? 4 : 3, d: 2000, z: goalPaceZone, r: 180, label: 'Race split' }]) };
+    case 'race10k': return { title: '10k-pace intervals', kind: 'threshold', why: 'Long pieces at race split, with short rests, teach you to hold it when tired.', steps: wrap([{ n: V < 150 ? 2 : 3, d: V < 150 ? 2500 : 3000, z: goalPaceZone, r: 150, label: 'Race split' }]) };
     case 'an': return { title: 'One-minute sprints', kind: 'hard', why: 'Develops the anaerobic power behind your start and final 300 m.', steps: wrap([{ n: V < 150 ? 6 : 8, t: 60, z: 'an', r: 120, label: 'Powerful, clean strokes' }]) };
     // offered as swaps only
     case 'atShort': return { title: 'Short threshold pieces', kind: 'threshold', why: 'The same effort in smaller blocks, so your technique holds together.', steps: wrap([{ n: V < 150 ? 4 : 6, t: 300, z: 'at', r: 90, label: 'Comfortably hard' }]) };
@@ -427,7 +434,9 @@ const MENU = {                                                           // [fir
   half:     { base: [['tempo'], ['hills', 'strides']], build: [['tempo'], ['vo2']], peak: [['tempo'], ['raceHalf', 'vo2']] },
   marathon: { base: [['tempo'], ['hills', 'strides']], build: [['tempo'], ['vo2', 'raceMar']], peak: [['tempo'], ['raceMar']] },
   row2k:    { base: [['ut1'], ['at']], build: [['at'], ['tr']], peak: [['race2k'], ['tr', 'an']] },
-  row5k:    { base: [['ut1'], ['at']], build: [['at'], ['tr']], peak: [['race5k'], ['at', 'tr']] }
+  row5k:    { base: [['ut1'], ['at']], build: [['at'], ['tr']], peak: [['race5k'], ['at', 'tr']] },
+  row6k:    { base: [['ut1'], ['at']], build: [['at'], ['tr']], peak: [['race6k'], ['at', 'tr']] },
+  row10k:   { base: [['ut1'], ['at']], build: [['at'], ['ut1', 'tr']], peak: [['race10k'], ['at']] }
 };
 
 /* Other training styles: which hard sessions fill the same slots. 'balanced' is MENU above.
@@ -440,7 +449,9 @@ const STYLE_MENU = {
     half:     { base: [['hills'], ['vo2']], build: [['vo2'], ['hills']], peak: [['raceHalf'], ['vo2']] },
     marathon: { base: [['hills'], ['vo2']], build: [['vo2'], ['hills']], peak: [['raceMar'], ['vo2']] },
     row2k:    { base: [['tr'], ['an']], build: [['tr'], ['an']], peak: [['race2k'], ['tr']] },
-    row5k:    { base: [['tr'], ['an']], build: [['tr'], ['an']], peak: [['race5k'], ['tr']] }
+    row5k:    { base: [['tr'], ['an']], build: [['tr'], ['an']], peak: [['race5k'], ['tr']] },
+    row6k:    { base: [['tr'], ['an']], build: [['tr'], ['an']], peak: [['race6k'], ['tr']] },
+    row10k:   { base: [['tr'], ['an']], build: [['tr'], ['an']], peak: [['race10k'], ['tr']] }
   },
   threshold: {
     run5k:    { ...SUB, peak: [['race5k'], ['subShort']] },
@@ -448,7 +459,9 @@ const STYLE_MENU = {
     half:     { ...SUB, peak: [['raceHalf'], ['subLong']] },
     marathon: { ...SUB, peak: [['raceMar'], ['subLong']] },
     row2k:    { base: [['at'], ['ut1']], build: [['at'], ['ut1']], peak: [['race2k'], ['at']] },
-    row5k:    { base: [['at'], ['ut1']], build: [['at'], ['ut1']], peak: [['race5k'], ['at']] }
+    row5k:    { base: [['at'], ['ut1']], build: [['at'], ['ut1']], peak: [['race5k'], ['at']] },
+    row6k:    { base: [['at'], ['ut1']], build: [['at'], ['ut1']], peak: [['race6k'], ['at']] },
+    row10k:   { base: [['at'], ['ut1']], build: [['at'], ['ut1']], peak: [['race10k'], ['at']] }
   }
 };
 const styleOf = x => x === 'polarised' || x === 'threshold' ? x : 'balanced';
@@ -674,6 +687,8 @@ function buildPlan(o) {
     const ss = sessions.filter(s => s.wk === w.n && s.sport === g.sport && !s.race);
     w.vol = Math.round(ss.reduce((t, s) => t + (run ? s.dist / 1000 : s.dur / 60), 0));
   }
+  // Tests stay on the erg, where one result can be compared with the next
+  if (o.water && !run) for (const s of sessions) if (s.sport === 'row') { if (s.test) s.why = 'Do this one on the erg if you can, so wind and stream do not affect it. Log it as a test and every split updates.'; else s.water = true; }
   return { weeks, sessions };
 }
 
@@ -710,7 +725,7 @@ function addTune(plan, date, dist, done) {                                 // do
     const x = { ...s, title: run ? 'Easy run' : 'UT2 steady row', kind: 'easy', why: s.date < date ? 'Kept easy so you race fresh.' : 'Kept easy while you recover from your race.', steps: [run ? { d, z: 'easy', label: 'Easy, able to chat' } : { t: dur, z: 'ut2', label: 'Steady, able to chat' }], dur, orig, ...(run ? { dist: d } : {}) };
     delete x.test; delete x.adj; rest.push(x);
   }
-  rest.push({ id, date, wk: near ? near.n : 1, sport: g.sport, title: `Tune-up ${t.name}`, kind: 'race', tune: true, dist, dur: Math.round(dist * (run ? 0.33 : 0.24)), why: 'A race before the race: practise your warm-up, pacing and nerves. The result updates your estimate.', steps: [{ d: dist, z: 'max', label: 'Race it, evenly paced' }], off });
+  rest.push({ id, date, wk: near ? near.n : 1, sport: g.sport, title: `Tune-up ${t.name}`, kind: 'race', tune: true, dist, dur: Math.round(dist * (run ? 0.33 : 0.24)), why: 'A race before the race: practise your warm-up, pacing and nerves.' + (plan.water && !run ? '' : ' The result updates your estimate.'), steps: [{ d: dist, z: 'max', label: 'Race it, evenly paced' }], off, ...(plan.water && !run ? { water: true } : {}) });
   return { ...plan, sessions: rest.sort(byDate) };
 }
 function removeTune(plan, id, today) {
@@ -766,7 +781,7 @@ function repStats(r) {
 /* ---------- changing one session ---------- */
 /* What a set of steps amounts to, from its hardest part. */
 const KIND_OF = { interval: 'hard', rep: 'hard', hill: 'hard', max: 'hard', tr: 'hard', an: 'hard', threshold: 'threshold', subthreshold: 'threshold', at: 'threshold', steady: 'steady', ut1: 'steady' };
-const RACE_KIND = { run5k: 'hard', run10k: 'threshold', half: 'threshold', marathon: 'steady', row2k: 'hard', row5k: 'threshold' };
+const RACE_KIND = { run5k: 'hard', run10k: 'threshold', half: 'threshold', marathon: 'steady', row2k: 'hard', row5k: 'threshold', row6k: 'threshold', row10k: 'threshold' };
 function kindOf(steps, goal, long) {
   const k = steps.map(x => x.z === 'race' ? RACE_KIND[goal] : KIND_OF[x.z]).filter(Boolean);
   return ['hard', 'threshold', 'steady'].find(x => k.includes(x)) || (long ? 'long' : 'easy');
@@ -774,8 +789,8 @@ function kindOf(steps, goal, long) {
 const sizeSteps = (sport, steps, fit, vol) => sport === 'run' ? sizeRun(steps, runPaces(fit || 32, vol || 0)) : sizeRow(steps);
 /* Other sessions of the same type and about the same size. o: {goal, vol, fit, longest} */
 function swaps(s, o) {
-  const run = s.sport === 'run', paces = run ? runPaces(o.fit || 32, o.vol) : null, kinds = run ? ['hills', 'tempo', 'subLong', 'subShort', 'vo2', 'reps', 'race5k', 'race10k', 'raceHalf', 'raceMar'] : ['ut1', 'ut1Long', 'at', 'atShort', 'tr', 'trShort', 'race2k', 'race5k', 'an'];
-  const own = { run5k: 'race5k', run10k: 'race10k', half: 'raceHalf', marathon: 'raceMar', row2k: 'race2k', row5k: 'race5k' }[o.goal], V = Math.max(o.vol, run ? 12 : 60);
+  const run = s.sport === 'run', paces = run ? runPaces(o.fit || 32, o.vol) : null, kinds = run ? ['hills', 'tempo', 'subLong', 'subShort', 'vo2', 'reps', 'race5k', 'race10k', 'raceHalf', 'raceMar'] : ['ut1', 'ut1Long', 'at', 'atShort', 'tr', 'trShort', 'race2k', 'race5k', 'race6k', 'race10k', 'an'];
+  const own = { run5k: 'race5k', run10k: 'race10k', half: 'raceHalf', marathon: 'raceMar', row2k: 'race2k', row5k: 'race5k', row6k: 'race6k', row10k: 'race10k' }[o.goal], V = Math.max(o.vol, run ? 12 : 60);
   return kinds.filter(k => !k.startsWith('race') || k === own).map(k => fitSession(run ? runQuality(k, V, paces, 'race', 0.5) : rowQuality(k, V, 0.5, 'race'), Math.max(nextLongest(o.longest, s.sport), run ? s.dist / 1000 : s.dur / 60), paces))
     .filter(q => q.kind === s.kind && q.title !== s.title).map(q => ({ ...q, ...sizeSteps(s.sport, q.steps, o.fit, o.vol) }));
 }
@@ -924,7 +939,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { kindOf, sizeSteps, swaps, TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
+const api = { strokeRate, onWater, kindOf, sizeSteps, swaps, TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

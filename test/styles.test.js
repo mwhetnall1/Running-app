@@ -18,8 +18,8 @@ const starter = o => o.vol < (E.GOALS[o.goal].sport === 'run' ? 12 : 60);
 /* Ids differ in every plan by design, so compare with the numbering used when the fingerprint below was taken. */
 const plain = p => JSON.stringify({ ...p, sessions: p.sessions.map((s, i) => ({ ...s, id: s.race ? `race-${s.date}` : `${s.date}-${i}` })) });
 /* Runners and rowers with enough behind them that no session was ever beyond the safe limit, and whose first long day is still to come.
-   Marathon plans are left out: they now vary the longest run on purpose. */
-const settled = o => { if (o.goal === 'marathon') return false; const level = o.vol / E.GOALS[o.goal].cap; return !twoDay(o) && (level === 1 || level === 0.5 && o.days.length <= 4) && E.diffDays(o.today, o.date) < 19 * 7 && E.addDays(E.monday(o.today), o.longDay) >= o.today; };
+   Marathon plans are left out: they now vary the longest run on purpose. So are the 6k and 10k rows, which that engine did not have. */
+const settled = o => { if (['marathon', 'row6k', 'row10k'].includes(o.goal)) return false; const level = o.vol / E.GOALS[o.goal].cap; return !twoDay(o) && (level === 1 || level === 0.5 && o.days.length <= 4) && E.diffDays(o.today, o.date) < 19 * 7 && E.addDays(E.monday(o.today), o.longDay) >= o.today; };
 test('established plans are unchanged: same output as the engine before styles and the beginner fixes', () => {
   const h = crypto.createHash('sha256'); let n = 0;
   for (const o of cases) { const p = plain(E.buildPlan(o)); if (settled(o)) { h.update(p); n++; } for (const style of ['balanced', 'nonsense', 'constructor', null]) assert.equal(plain(E.buildPlan({ ...o, style })), p); }

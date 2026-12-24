@@ -2,7 +2,7 @@
 
 A training log and plan builder for running, rowing and other cardio. It is a plain website: no build step, no accounts, no dependencies, and nothing to pay for.
 
-**Goals:** 5K, 10K, half marathon, marathon, 2k row, 5k row. Cycling, swimming and other activities can be logged and count towards fitness.
+**Goals:** 5K, 10K, half marathon, marathon, 2k, 5k, 6k and 10k row, on the erg or on the water. Cycling, swimming and other activities can be logged and count towards fitness.
 
 ## Run it
 
@@ -90,12 +90,17 @@ node --test test/*.test.js
 | Goal check | Uses the same estimate and range as the race estimate, so the two agree |
 | Race estimate range | One standard deviation either side of the estimate: running 2% up to 10K and 3% beyond, rowing 1%, from published race-to-race variation. Widening it when the source race is a different distance is a **judgement** |
 | Session-length limit | One rule for every planned run, hard ones included, and for the warnings: at most 10% beyond the longest run of the previous 30 days ([Frandsen et al. 2025](https://consensus.app/papers/details/w:2232269e-aa05-4cef-a210-10570472259c/?utm_source=claude_desktop)). That study found no link with week-to-week ratios, so no acute:chronic score is shown. Up to 5 km, 10% is too small a change to schedule, so runs may grow by 0.5 km instead: a **rule of thumb**. Rowing uses 15%, or 5 min on short sessions |
-| Long session needed for a goal | 5 km for a 5K, 6 km for a 10K, 14 km for a half, 24 km for a marathon; 40 min for a 2k row, 45 min for a 5k. The goal form warns when a plan cannot reach it. **Rule of thumb** |
+| Long session needed for a goal | 5 km for a 5K, 6 km for a 10K, 14 km for a half, 24 km for a marathon; 40 min for a 2k row, 45 min for a 5k or 6k, 60 min for a 10k. The goal form warns when a plan cannot reach it. **Rule of thumb** |
 | Restart after a break | A week or more with nothing logged offers one button that rebuilds from today, at 80% of the earlier weekly amount, 65% after two weeks and 50% after four. **Rule of thumb** |
 | What sets targets and estimates | Races, time trials and results you enter. A workout logged at 9 or 10 of 10 sets a minimum, unless it was a planned session. Easy and long sessions never count: until there is a result, targets go by effort |
 | Rowing power | Concept2: watts = 2.80 / pace³ |
 | Rowing predictions | Paul's law: 5 s/500 m slower per doubling of distance |
 | Rowing zones | UT2, UT1, AT, TR and AN as shares of 2k power. **Coaching convention**; club definitions vary |
+| Rowing on the water | Time, stroke rate and effort, with no splits or predicted times. Distance pieces become the time they take at 2:00 per 500 m. Results out there never change erg splits. **Judgement** |
+| Longer rowing goals | 6k and 10k peak with 2 km and 3 km pieces at race split. Race stroke rates are **coaching convention** |
+| Already training a lot | Volume above the usual ceiling is kept, not cut, with longer easy days. A peak you set is approached by the same weekly growth. The long run can reach a quarter of the week. **Judgement** |
+| Marathon long runs | Once the longest is reached, the next are 75% and 88% of it, and the last full week is long. **Coaching convention** |
+| Your own sessions and zones | Zones you type replace the worked-out ones. An edited session is typed by its hardest part and checked against the length limit |
 | Maximum heart rate | 208 - 0.7 x age, unless you enter a measured one |
 | Heart-rate zones | Share of heart-rate reserve, or of maximum if resting rate is unknown |
 | Weekly check-in | Two or more warning signs, or half the sessions missed, suggest easing by about a fifth. Progress adds easy distance only, up to 10% a week below 30 km and 7% above. The cut-offs are a **judgement** |
