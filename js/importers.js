@@ -265,7 +265,9 @@ function parseFile(name, text) {
 }
 /* The same workout often arrives twice, from the watch, Strava and by hand. A shared start time settles it;
    without one, the same sport and day with similar distance and time counts as the same. */
-function isDuplicate(a, b) {
+/* `src` holds what an activity said when it was imported, so correcting it later does not make the import look new. */
+const isDuplicate = (a, b) => b.src ? (a.start && b.src.start ? same(a, b.src) : same(a, b.src) || same(a, b)) : same(a, b);
+function same(a, b) {
   if (a.sport !== b.sport) return false;
   if (a.start && b.start) return Math.abs(a.start - b.start) < 180000;
   return a.date === b.date && Math.abs(a.dur - b.dur) <= 0.1 * b.dur + 30 && Math.abs((a.dist || 0) - (b.dist || 0)) <= 0.06 * (b.dist || 0) + 50;

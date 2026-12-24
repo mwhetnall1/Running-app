@@ -444,6 +444,9 @@ const val = id => { const e = $('#' + id); return e ? e.value.trim() : ''; };
 const n = id => { const v = parseFloat(val(id).replace(',', '.')); return Number.isFinite(v) ? v : 0; };
 const hmsFields = (p, sec, tenths) => { sec = sec || 0; const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = tenths ? Math.round(sec % 60 * 10) / 10 : Math.round(sec % 60); return `<div class="hms">${[['h', 'Hours', h], ['m', 'Minutes', m], ['s', 'Seconds', s]].map(([k, l, v]) => `<label><input id="${p}-${k}" inputmode="decimal" autocomplete="off" value="${sec ? v : ''}"><span>${l}</span></label>`).join('')}</div>`; };
 const readHms = p => n(p + '-h') * 3600 + n(p + '-m') * 60 + n(p + '-s');
+/* Boxes that hold something, but not a number above zero. A zero hour, minute or second is fine when another part is filled in. */
+const wrongNum = (id, zeroOk) => { const v = val(id), x = parseFloat(v.replace(',', '.')); return !!v && !(zeroOk ? x >= 0 : x > 0); };
+const wrongHms = p => ['h', 'm', 's'].some(k => wrongNum(`${p}-${k}`, true)) || ['h', 'm', 's'].some(k => val(`${p}-${k}`)) && !readHms(p);
 const field = (id, label, input, hint, cls) => `<label class="f ${cls || ''}" for="${id}">${label}${input}${hint ? `<span class="hint">${hint}</span>` : ''}</label>`;
 const options = (o, sel) => (Array.isArray(o) ? o : Object.entries(o)).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v}</option>`).join('');
 // Lists, not objects: JavaScript would reorder numeric keys
@@ -467,6 +470,7 @@ function logForm(arg) {
     <p class="full soft" id="l-out" role="status"></p>
     <div class="full"><label class="f" for="l-rpe"><span>How hard did it feel? <span id="l-rpe-out" style="font-weight:400"></span></span><input id="l-rpe" type="range" min="1" max="10" step="1" value="${a.rpe || 4}"></label></div>
     ${field('l-hr', 'Average heart rate', `<input id="l-hr" inputmode="numeric" autocomplete="off" value="${a.hr || ''}">`, 'Optional, in bpm')}
+    <div class="full" id="l-hr-note" role="status"></div>
     ${field('l-notes', 'Notes', `<textarea id="l-notes" rows="2" maxlength="1000">${esc(a.notes)}</textarea>`, 'Optional')}</div>
     <p class="err" id="err" role="alert"></p><div class="actions"><button class="main">Save activity</button><button type="button" data-act="close">Cancel</button>${old ? `<button type="button" class="quiet push" data-del="${esc(old.id)}">Delete</button>` : ''}</div></form>`, 'log', arg);
   const sport = () => $('input[name=sport]:checked').value; let unitNow = a.sport;
@@ -475,6 +479,8 @@ function logForm(arg) {
     if (e && e.target.id === 'l-type') $('#l-rpe').value = TYPE_RPE[val('l-type')];
     const max = ['race', 'test'].includes(val('l-type')), r = rate({ sport: sport(), dist: toM(n('l-dist'), sport()), dur: readHms('l') });
     $('#l-out').textContent = [r, max ? 'Enter only the all-out part, without warm-up. It sets your training targets.' : ''].filter(Boolean).join('. ') || 'Add distance and time to see your pace.';
+    const top = E.maxHr(F.profile), high = top && n('l-hr') > top ? noteHtml({ level: 'warn', text: `That is above your ${F.profile.maxHr ? '' : 'estimated '}maximum of ${top} bpm. Check it. If it is right, save it and update your maximum in your profile.` }) : '';
+    if ($('#l-hr-note').innerHTML !== high) $('#l-hr-note').innerHTML = high;
     $('#l-rpe-out').textContent = `${val('l-rpe')} of 10, ${RPE[val('l-rpe')].toLowerCase()}`;
   };
   dlg.oninput = upd; upd();
@@ -483,11 +489,14 @@ function logForm(arg) {
     const sp = sport(), dist = Math.round(toM(n('l-dist'), sp)), dur = readHms('l'), hr = Math.round(n('l-hr')), type = val('l-type'), d = val('l-date');
     if (!d) return fail('Add a date.');
     if (d > today()) return fail('That date is in the future.');
+    if (wrongNum('l-dist')) return fail(['run', 'row'].includes(sp) ? 'Distance must be more than zero.' : 'Distance must be more than zero. Leave it blank if you have none.');
+    if (wrongHms('l')) return fail('Time must be more than zero, with no negative numbers.');
+    if (wrongNum('l-hr')) return fail('Average heart rate must be more than zero. Leave it blank if you have none.');
     if (!(dur >= 10)) return fail('Add how long it took.');
     if (dur > 172800) return fail('That is over 48 hours. Check the time.');
     if (!dist && ['run', 'row'].includes(sp)) return fail('Add the distance, so your targets can be worked out.');
-    if (sp === 'run' && dist / dur > 8) return fail('That is faster than world-record pace. Check the distance and time.');
-    if (sp === 'row' && (dist / dur > 7 || dur / dist * 500 > 400)) return fail('That split does not look right. Distance is in metres, for example 2000.');
+    if (Checks.tooFast(sp, dist, dur)) return fail(`That is faster than world-record pace. Check the distance and time.${sp === 'row' ? ' Distance is in metres, for example 2000.' : ''}`);
+    if (sp === 'row' && dur / dist * 500 > 400) return fail('That split does not look right. Distance is in metres, for example 2000.');
     if (hr && (hr < 40 || hr > 230)) return fail('Average heart rate should be between 40 and 230.');
     const id = old ? old.id : newId(), before = F.fit;
     let rec = { id, at: old ? old.at : Date.now(), sport: sp, date: d, type, dist, dur, rpe: +val('l-rpe'), notes: val('l-notes') };
@@ -500,6 +509,10 @@ function logForm(arg) {
       const m = E.matchPlan(F.slots, [...F.acts.filter(x => x.id !== id), rec]), chosen = s && F.slots.find(x => x.id === s.id && E.offers(x, rec)), hit = chosen || F.slots.find(x => m[x.id] && m[x.id].id === id);
       if (chosen && E.differs(chosen, rec)) ask = chosen; else if (hit) rec = linked(rec, hit); else if (!old) ask = openSlot(rec, m);
     }
+    // an imported activity remembers how it arrived, so importing it again still finds it. Imports have no effort score until edited
+    if (old && old.start) rec.start = old.start;
+    const from = old ? old.src || ((old.start || !old.rpe) && old) : pre && pre.start && pre;
+    if (from) { rec.src = { sport: from.sport, date: from.date, dist: from.dist || 0, dur: from.dur }; if (from.start) rec.src.start = from.start; }
     if (!ask) dlg.close();
     Store.set('a-' + id, rec);
     const now = F.fit[sp], was = before[sp];
@@ -556,6 +569,9 @@ function makePlan(o, p) {
     kept = p.sessions.filter(s => same && s.date < F.t || doneToday.includes(s));
     if (same) weeks = [...p.weeks.filter(w => w.start < s0), ...weeks].map((w, i) => ({ ...w, n: i + 1 }));
   }
+  // new sessions never reuse an ID from the log or an earlier plan, or an old workout would mark them as done
+  const taken = new Set([...F.acts.map(a => a.planId), ...kept.map(s => s.id)]);
+  sessions = sessions.map(s => { let id = s.id; while (taken.has(id)) id += 'x'; return id === s.id ? s : { ...s, id }; });
   return { goal: o.goal, date: o.date, target: o.target, days: o.days, longDay: o.longDay, cross: o.cross, vol: o.vol, style: o.style, created: F.t, sessions: [...kept, ...easeSeam(sessions, kept)], weeks };
 }
 function styleForm() {
@@ -592,7 +608,8 @@ function goalForm() {
     ${field('g-longest', '<span id="g-lg-l"></span>', '<input id="g-longest" inputmode="decimal" autocomplete="off">', 'Used to keep your long sessions safe')}
     <fieldset class="full" id="g-bench"><legend>A recent best effort</legend><div class="fields" style="margin:0"><div><select id="g-bd" aria-label="Distance of your recent best effort"></select></div>${hmsFields('g-b', 0, true)}${field('g-bdate', 'Date', `<input id="g-bdate" type="date" max="${F.t}">`, EXPIRES)}</div><span class="hint" id="g-bh"></span></fieldset></div>
     <div id="g-style" aria-live="polite"></div><div id="g-check" aria-live="polite"></div><p class="err" id="err" role="alert"></p><div class="actions"><button class="main">${p ? 'Rebuild plan' : 'Create plan'}</button><button type="button" data-act="close">Cancel</button></div></form>`, 'goal');
-  const key = () => $('input[name=goal]:checked').value; let sport = null;
+  const key = () => $('input[name=goal]:checked').value; let sport = null, goalNow = g0;
+  const aimed = ['h', 'm', 's'].map(k => val('g-' + k));                    // the saved goal's target: it means nothing for another distance
   const read = () => {
     const goal = key(), g = E.GOALS[goal], run = g.sport === 'run', k = run && miles() ? MI / 1000 : 1, bt = readHms('g-b'), bd = +val('g-bd');
     const prof = bt ? { ...F.profile, bench: { ...(F.profile.bench || {}), [g.sport]: { dist: bd, dur: bt, date: val('g-bdate') } } } : F.profile;
@@ -601,6 +618,11 @@ function goalForm() {
   };
   const upd = () => {
     const g = E.GOALS[key()], run = g.sport === 'run';
+    if (goalNow !== key()) {
+      const put = v => ['h', 'm', 's'].forEach((k, i) => { $('#g-' + k).value = v[i]; }), now = ['h', 'm', 's'].map(k => val('g-' + k));
+      if (p && goalNow === g0 && now.join() === aimed.join()) put(['', '', '']); else if (p && key() === g0 && !now.join('')) put(aimed);
+      goalNow = key();
+    }
     if (sport !== g.sport) {
       sport = g.sport; const k = run && miles() ? 1000 / MI : 1, wk = E.weeklyRun(F.acts, enteredKm(Store.plan), F.t), part = run && !wk.full, v = (part ? wk.km : E.weeklyVolume(F.acts, sport, F.t, 4)) * k, l = E.longestRecent(F.acts, sport, F.t) * k;
       $('#g-vol-l').textContent = run ? `Current weekly distance, ${unit()}` : 'Current weekly rowing, minutes'; $('#g-lg-l').textContent = run ? `Longest run this month, ${unit()}` : 'Longest row this month, minutes';
@@ -620,8 +642,13 @@ function goalForm() {
     e.preventDefault();
     const o = read();
     if (!o.date) return fail('Choose a date for your race or test.');
-    if (o.target && o.target / o.g.dist * 1000 < (o.g.sport === 'run' ? 140 : 150)) return fail('That target is beyond world-record pace. Check hours, minutes and seconds.');
-    if (o.bt && (o.g.sport === 'run' ? o.bt / o.bd * 1000 < 140 : o.bt / o.bd * 500 < 70)) return fail('That best effort is too fast to be right. Check hours, minutes and seconds.');
+    if (wrongHms('g')) return fail('Target time must be more than zero, with no negative numbers. Leave it blank if you have none.');
+    if (wrongHms('g-b')) return fail('Your best effort must be more than zero, with no negative numbers. Leave it blank if you have none.');
+    if (wrongNum('g-vol', true) || wrongNum('g-longest', true)) return fail('Your weekly amount and longest session cannot be negative.');
+    if (o.target && Checks.tooFast(o.g.sport, o.g.dist, o.target)) return fail('That target is beyond world-record pace. Check hours, minutes and seconds.');
+    if (o.target && Checks.tooSlow(o.g.sport, o.g.dist, o.target)) return fail(`That target is far too slow for ${o.g.name}: ${rate({ sport: o.g.sport, dist: o.g.dist, dur: o.target })}. Check hours, minutes and seconds.`);
+    if (o.bt && Checks.tooFast(o.g.sport, o.bd, o.bt)) return fail('That best effort is too fast to be right. Check hours, minutes and seconds.');
+    if (o.bt && Checks.tooSlow(o.g.sport, o.bd, o.bt)) return fail('That best effort is too slow to be right. Check hours, minutes and seconds.');
     if (o.bt && !val('g-bdate')) return fail('Add the date of your best effort.');
     if (o.bt && val('g-bdate') > F.t) return fail('The date of your best effort is in the future.');
     let plan;
@@ -644,10 +671,13 @@ function profileForm() {
   $('#f-prof').onsubmit = e => {
     e.preventDefault();
     const age = Math.round(n('p-age')), mx = Math.round(n('p-max')), rs = Math.round(n('p-rest')), rt = readHms('p-r'), wt = readHms('p-w'), rd = +val('p-rd'), wd = +val('p-wd'), rday = val('p-rdate'), wday = val('p-wdate');
+    for (const [id, name] of [['p-age', 'Age'], ['p-max', 'Maximum heart rate'], ['p-rest', 'Resting heart rate']]) if (wrongNum(id)) return fail(`${name} must be more than zero. Leave it blank if you do not know it.`);
+    if (wrongHms('p-r') || wrongHms('p-w')) return fail('Results must be more than zero, with no negative numbers. Leave them blank if you have none.');
     if (age && (age < 10 || age > 100)) return fail('Age should be between 10 and 100.');
     if (mx && (mx < 120 || mx > 230)) return fail('Maximum heart rate should be between 120 and 230.');
     if (rs && (rs < 28 || rs > 110)) return fail('Resting heart rate should be between 28 and 110.');
-    if (rt && rt / rd * 1000 < 140 || wt && wt / wd * 500 < 70) return fail('One of those results is too fast to be right. Check hours, minutes and seconds.');
+    if (rt && Checks.tooFast('run', rd, rt) || wt && Checks.tooFast('row', wd, wt)) return fail('One of those results is too fast to be right. Check hours, minutes and seconds.');
+    if (rt && Checks.tooSlow('run', rd, rt) || wt && Checks.tooSlow('row', wd, wt)) return fail('One of those results is too slow to be right. Check hours, minutes and seconds.');
     if (rt && !rday || wt && !wday) return fail(`Add the date of your ${rt && !rday ? 'running' : 'rowing'} result.`);
     if (rt && rday > F.t || wt && wday > F.t) return fail('A result cannot be dated in the future.');
     const out = { ...p, units: val('p-units') }, set = (k, v) => { if (v) out[k] = v; else delete out[k]; };
@@ -664,7 +694,15 @@ const FREE_ROUTES = [                                                      // St
   ['Strava, full history', ['On strava.com in a browser, go to <b>Settings</b>, then <b>My Account</b>.', 'Under <b>Download or Delete Your Account</b>, choose <b>Get Started</b>, then <b>Request Your Archive</b>. Do not press the delete button.', 'Strava emails you a zip. Pick it below, no need to open it.'], 'Only worth it once, for years of history. For regular updates use <b>Sync from Strava</b> on the Log page.'],
   ['Garmin, Coros, Polar, Suunto and others', ['Open a workout on the watch maker\'s website.', 'Export it as <b>TCX</b> or <b>GPX</b>. TCX is best.', 'Pick one or more files below.'], '']
 ];
+/* Anything imported now would land in the sample and vanish, so importing waits until the person is back in their own log. */
+function blocked(text) {
+  if (!Store.isSample) return false;
+  show(`<div class="body"><h2 id="dlg-title">Exit the sample first</h2><p style="margin-top:8px">You are looking at sample data, and nothing added to it is saved. Exit the sample to go back to your own log, then import.</p>${text ? '<p style="margin-top:8px">The workout your iPhone sent is waiting. It will be added when you exit.</p>' : ''}
+    <div class="actions"><button class="main" data-act="endsample">Exit sample</button><button data-act="close">Cancel</button></div></div>`);
+  return true;
+}
 function importForm() {
+  if (blocked()) return;
   show(`<div class="body"><h2 id="dlg-title">Import workouts</h2><p class="soft">Import again whenever you like. Workouts you already have are skipped.</p>
     ${FREE_ROUTES.map(([t, st, note], i) => `<details class="wk" ${i ? '' : 'open'}><summary><b>${t}</b></summary><ol class="how">${st.map(x => `<li>${x}</li>`).join('')}</ol>${note ? `<p class="soft" style="margin-bottom:14px">${note}</p>` : ''}${i ? '' : '<p style="margin-bottom:14px"><button data-act="shortcut">Add new workouts automatically</button></p>'}</details>`).join('')}
     <div style="margin-top:16px">${field('i-since', 'How far back', `<select id="i-since">${options([['365', 'Last 12 months'], ['120', 'Last 4 months'], ['30', 'Last month'], ['36500', 'Everything']], '365')}</select>`)}</div>
@@ -673,25 +711,32 @@ function importForm() {
 }
 /* Put activities into `add`, skipping ones already logged or older than `since`. */
 function mergeNew(list, since, add) {
-  const byDay = {}, out = { count: 0, dup: 0, old: 0, ids: [] };
+  const byDay = {}, out = { count: 0, dup: 0, old: 0, fast: 0, high: 0, ids: [] }, top = E.maxHr(Store.profile);
+  const file = x => new Set([x.date, x.src ? x.src.date : x.date]).forEach(d => (byDay[d] ||= []).push(x));
   const logged = Store.acts.map(x => add['a-' + x.id] || x), waiting = Object.keys(add).filter(k => k.startsWith('a-') && !logged.includes(add[k])).map(k => add[k]);
-  [...logged, ...waiting].forEach(x => (byDay[x.date] ||= []).push(x));
+  [...logged, ...waiting].forEach(file);
   for (const a of list) {
     if (a.date > F.t) continue;
+    if (Checks.tooFast(a.sport, a.dist, a.dur) || a.dist < 0) { out.fast++; continue; }
+    if (a.hr && (a.hr < 40 || a.hr > 230)) delete a.hr;                    // a sensor fault, not a reason to lose the workout
     if (a.date < since) { out.old++; continue; }
     const near = [-1, 0, 1].flatMap(i => byDay[E.addDays(a.date, i)] || []), same = near.find(x => Importers.isDuplicate(a, x));
     if (same) {                                                           // keep the first copy, but fill gaps such as heart rate
-      out.dup++; const more = {}; if (a.hr && !same.hr) more.hr = a.hr; if (a.start && !same.start) more.start = a.start; if (a.dist && !same.dist) more.dist = a.dist;
+      out.dup++; const more = {}; if (a.hr && !same.hr) more.hr = a.hr; if (a.start && !same.start && !(same.src && same.src.start)) more.start = a.start; if (a.dist && !same.dist) more.dist = a.dist;
       if (Object.keys(more).length) add['a-' + same.id] = { ...(add['a-' + same.id] || same), ...more };
       continue;
     }
     const id = newId(), rec = { id, at: Date.now(), type: a.sport === 'run' && a.dist >= 16000 ? 'long' : 'easy', ...a };
-    add['a-' + id] = rec; (byDay[a.date] ||= []).push(rec); out.count++; out.ids.push(id);
+    add['a-' + id] = rec; file(rec); out.count++; out.ids.push(id); if (top && a.hr > top) out.high++;
   }
   return out;
 }
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const fastText = n => `${plural(n, 'was', 'were')} left out as impossible, being faster than world-record pace`;
+const highText = n => n ? ` ${plural(n, 'has', 'have')} an average heart rate above your maximum, so check ${n === 1 ? 'it' : 'them'}.` : '';
 /* Strava charges for its API, so this reads the list a person copies from their own activities page. */
 function stravaForm() {
+  if (blocked()) return;
   const newest = F.acts[0];
   show(`<form id="f-strava" novalidate><h2 id="dlg-title">Sync from Strava</h2><p class="soft">Free, and quickest on a computer. Only new activities are added.</p>
     <ol class="how" style="margin-top:14px"><li>Open <a href="https://www.strava.com/athlete/training" target="_blank" rel="noopener">your Strava activities</a>.${newest ? ` Your log runs to ${date(newest.date)}, so the first page is usually enough.` : ' Repeat for each page of older ones.'}</li><li>Select the whole page and copy it: Ctrl+A then Ctrl+C, or Cmd+A then Cmd+C on a Mac.</li><li>Come back and paste it here.</li></ol>
@@ -704,31 +749,60 @@ function stravaForm() {
     add = {}; found = mergeNew(list, '2000-01-01', add); const fresh = Object.values(add).filter(x => !Store.acts.some(y => y.id === x.id));
     $('#v-add').disabled = !found.count; $('#v-add').textContent = found.count ? `Add ${found.count} ${found.count === 1 ? 'activity' : 'activities'}` : 'Add activities';
     $('#v-out').innerHTML = !text ? '' : !list.length ? '<p>No activities found in that text. Copy the whole My Activities page, with Strava set to English.</p>'
-      : `<p><b>${found.count} new</b>${found.dup ? `, ${found.dup} already in your log` : ''}</p><ul class="list" style="max-height:260px;overflow:auto">${fresh.slice(0, 50).map(a => `<li style="padding:8px 0" class="row between"><span>${dot(a.sport)}${esc(a.notes || SPORTS[a.sport])}<small class="soft" style="display:block">${SPORTS[a.sport]}, ${date(a.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small></span><span class="num">${[fmtDist(a.sport, a.dist), hms(a.dur)].filter(Boolean).join(', ')}</span></li>`).join('')}</ul>${fresh.length > 50 ? `<p class="soft">and ${fresh.length - 50} more</p>` : ''}`;
+      : `<p><b>${found.count} new</b>${found.dup ? `, ${found.dup} already in your log` : ''}</p>${found.fast ? `<p>${fastText(found.fast)}.</p>` : ''}<ul class="list" style="max-height:260px;overflow:auto">${fresh.slice(0, 50).map(a => `<li style="padding:8px 0" class="row between"><span>${dot(a.sport)}${esc(a.notes || SPORTS[a.sport])}<small class="soft" style="display:block">${SPORTS[a.sport]}, ${date(a.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small></span><span class="num">${[fmtDist(a.sport, a.dist), hms(a.dur)].filter(Boolean).join(', ')}</span></li>`).join('')}</ul>${fresh.length > 50 ? `<p class="soft">and ${fresh.length - 50} more</p>` : ''}`;
   };
   dlg.oninput = upd; $('#v-text').focus();
-  $('#f-strava').onsubmit = e => { e.preventDefault(); if (!found.count) return; dlg.close(); const left = linkNew(add, found.ids); Store.setMany(add); toast(`${found.count} ${found.count === 1 ? 'activity' : 'activities'} added from Strava.${left} Mark any races as Race so they set your paces.`); };
+  $('#f-strava').onsubmit = e => { e.preventDefault(); if (!found.count || blocked()) return; dlg.close(); const left = linkNew(add, found.ids); Store.setMany(add); toast(`${found.count} ${found.count === 1 ? 'activity' : 'activities'} added from Strava.${left} Mark any races as Race so they set your paces.`); };
+}
+/* A backup is checked in full, then shown against what is here now. Nothing changes until the person agrees. */
+function restoreForm(name, { docs, fast }) {
+  Store.refresh();
+  const has = id => Store.raw(id) !== null, ids = Object.keys(docs), of = k => ids.filter(id => id.startsWith(k)), mine = Store.acts.length;
+  const race = p => `${E.GOALS[p.goal].name} on ${date(p.date, { day: 'numeric', month: 'short', year: 'numeric' })}`, now = Store.plan;
+  const one = (id, label, text) => `<li><b>${label}</b><br>${!docs[id] ? (has(id) ? 'Not in this backup, so yours stays.' : 'Not in this backup.') : text}</li>`;
+  const many = (k, label, stay) => { const all = of(k), over = all.filter(has).length, fresh = all.length - over; return `<li><b>${label}: ${all.length} in this backup</b><br>${[over && `${over} ${over === 1 ? 'replaces the same one' : 'replace the same ones'} here`, fresh && `${fresh} added`, stay && `${stay} not in the backup ${stay === 1 ? 'stays' : 'stay'}`].filter(Boolean).join(', ') || 'Nothing changes'}.</li>`; };
+  const left = (k, n) => n - of(k).filter(id => has(id) && !Store.damaged.some(d => d.id === id)).length;
+  show(`<div class="body"><h2 id="dlg-title">Restore this backup?</h2><p class="soft">${esc(name)}</p><ul class="plain" id="r-list">
+    ${one('plan', 'Plan', docs.plan && (has('plan') ? `Replaces ${now ? `your ${race(now)}` : 'your damaged plan'} with ${race(docs.plan)}.` : `Adds ${race(docs.plan)}.`))}
+    ${one('profile', 'Profile', has('profile') ? 'Replaces your profile.' : 'Adds the saved profile.')}
+    ${many('a-', 'Activities', left('a-', mine))}${of('h-').length ? many('h-', 'Health entries', left('h-', Store.health.length)) : ''}</ul>
+    ${fast.length ? noteHtml({ level: 'warn', text: `${plural(fast.length, 'activity', 'activities')} will be left out as impossible, being faster than world-record pace: ${fast.slice(0, 3).join(', ')}${fast.length > 3 ? ` and ${fast.length - 3} more` : ''}.` }) : ''}
+    <div class="actions"><button class="main" id="r-go">Restore</button><button data-act="close">Cancel</button></div></div>`);
+  $('#r-go').onclick = () => {
+    if (blocked()) return;
+    Store.refresh(); const undo = {}; ids.forEach(id => { undo[id] = Store.raw(id); });
+    dlg.close(); Store.setMany(docs);
+    toast(`Backup restored, with ${plural(of('a-').length, 'activity', 'activities')}.`, () => { Store.setMany(undo); toast('Restore undone. Everything is as it was.'); }, 30000);
+  };
 }
 async function importFiles(files) {
-  const since = E.addDays(F.t, -(+val('i-since') || 365)), add = {}, bad = [], ids = []; let count = 0, dup = 0, old = 0, prof = null;
+  if (blocked()) return;
+  const saved = files.filter(f => /\.json$/i.test(f.name));
+  if (saved.length) {
+    const no = m => { if (!$('#i-out')) importForm(); $('#i-out').innerHTML = noteHtml({ level: 'bad', text: m }); $('#i-out').scrollIntoView({ block: 'nearest' }); };
+    if (files.length > 1) return no('Choose a backup on its own, so you can check what it replaces. Nothing was imported.');
+    let got; try { got = Checks.backup(await saved[0].text()); } catch (e) { return no(`${saved[0].name} was not restored, and nothing has changed. ${e.message}`); }
+    return restoreForm(saved[0].name, got);
+  }
+  const since = E.addDays(F.t, -(+val('i-since') || 365)), add = {}, bad = [], ids = []; let count = 0, dup = 0, old = 0, fast = 0, high = 0, prof = null;
   const say = m => { const o = $('#i-out'); if (o) o.textContent = m; };
   for (const f of files) {
     try {
       say(`Reading ${f.name}`);
-      if (/\.json$/i.test(f.name)) { const d = JSON.parse(await f.text()).docs; if (!d) throw 0; for (const k in d) if (k === 'profile' || k === 'plan' || k === 'tour' || /^[ah]-[\w-]+$/.test(k)) { add[k] = d[k]; if (k.startsWith('a-')) count++; } continue; }
       let list, last = -1;
       const progress = p => { const n = Math.round(p * 100); if (n !== last) { last = n; say(`Reading ${f.name}, ${n}%`); } };
       if (/\.(zip|xml)$/i.test(f.name)) {
         const r = await (/zip$/i.test(f.name) ? Importers.parseZip : Importers.parseApple)(f, progress); list = r.list;
         if ((r.age >= 10 && r.age <= 100 && !Store.profile.age) || (r.restHr && !Store.profile.restHr)) prof = { ...Store.profile, ...(r.age >= 10 && r.age <= 100 && !Store.profile.age ? { age: r.age } : {}), ...(r.restHr && !Store.profile.restHr ? { restHr: r.restHr } : {}) };
       } else list = Importers.parseFile(f.name, await f.text());
-      const m = mergeNew(list, since, add); count += m.count; ids.push(...m.ids); dup += m.dup; old += m.old;
+      const m = mergeNew(list, since, add); count += m.count; ids.push(...m.ids); dup += m.dup; old += m.old; fast += m.fast; high += m.high;
     } catch (e) { bad.push(f.name); }
   }
-  if (prof && !add.profile) add.profile = prof;
+  if (blocked()) return;                                                   // the sample was opened while a long file was being read
+  if (prof && !Store.damaged.some(d => d.id === 'profile')) add.profile = prof;
   const left = linkNew(add, ids);
   if (Object.keys(add).length) Store.setMany(add);
-  const msg = [`${count} ${count === 1 ? 'activity' : 'activities'} imported`, dup && `${dup} already in your log`, old && `${old} older ones left out`, bad.length && `could not read ${bad.join(', ')}`].filter(Boolean).join('; ') + '.';
+  const msg = [`${count} ${count === 1 ? 'activity' : 'activities'} imported`, dup && `${dup} already in your log`, old && `${old} older ones left out`, fast && fastText(fast), bad.length && `could not read ${bad.join(', ')}`].filter(Boolean).join('; ') + '.' + highText(high);
   if (bad.length && $('#i-out')) return say(msg + ' Check the file is one of the types above.');
   if (dlg.open) dlg.close();
   toast(msg + left + (count ? ' Mark any races as Race so they set your paces.' : ''));
@@ -830,6 +904,21 @@ function checkForm(id) {
 }
 function backup() {
   saveFile(`tuned-${today()}.json`, JSON.stringify({ app: 'lane-one', version: 1, saved: new Date().toISOString(), docs: Store.all() }, null, 1), 'application/json', 'Backup saved');
+  if (!Store.isSample && Store.damaged.length) toast(`Backed up, without ${plural(Store.damaged.length, 'damaged record', 'damaged records')}.`);
+}
+
+/* Damaged records are set aside when the app opens. They stay saved until the person removes them here. */
+function damagedForm() {
+  const bad = Store.damaged, lost = Store.lost; if (!bad.length && !lost) return;
+  show(`<div class="body"><h2 id="dlg-title">Damaged data</h2><p style="margin-top:8px">Tuned cannot use the data below, so it has been set aside. Everything else works as normal.</p><ul class="plain" id="d-list">${lost ? '<li><b>An earlier copy of your log</b><br>It is damaged or incomplete, so it cannot be read.</li>' : ''}${bad.slice(0, 20).map(({ id, why }) => `<li><b>${esc(Checks.nameOf(id, Store.raw(id)))}</b><br>${esc(why[0].toUpperCase() + why.slice(1))}.</li>`).join('')}</ul>${bad.length > 20 ? `<p class="soft">and ${bad.length - 20} more</p>` : ''}
+    <p class="soft" style="margin-top:12px">If you have a backup, restore it after removing this.</p>
+    <div class="actions"><button class="main" id="d-go">Remove damaged data</button><button id="d-save">Save a copy</button><button data-act="close" class="quiet push">Not now</button></div></div>`);
+  $('#d-save').onclick = () => saveFile(`tuned-damaged-${today()}.txt`, JSON.stringify({ unreadable: lost, records: Object.fromEntries(bad.map(({ id }) => [id, Store.raw(id)])) }, null, 1), 'text/plain', 'Copy saved');
+  $('#d-go').onclick = () => {
+    const undo = Object.fromEntries(bad.map(({ id }) => [id, Store.raw(id)]));
+    dlg.close(); if (lost) Store.dropLost(); if (bad.length) Store.setMany(Object.fromEntries(bad.map(({ id }) => [id, null])));
+    toast('Damaged data removed.', lost ? null : () => Store.setMany(undo));
+  };
 }
 
 /* ---------- sample data: built in memory, never saved ---------- */
@@ -875,17 +964,17 @@ function sampleRow() {
 
 /* ---------- toast and events ---------- */
 let toastT;
-function toast(msg, undo) {
+function toast(msg, undo, ms) {
   const el = $('#toast'); el.textContent = ''; el.append(Object.assign(document.createElement('span'), { textContent: msg }));
-  if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { undo(); el.className = ''; }; el.append(b); } else el.append(Object.assign(document.createElement('span'), { style: 'width:10px' }));
-  el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, undo ? 9000 : 5000);
+  if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { el.className = ''; undo(); }; el.append(b); } else el.append(Object.assign(document.createElement('span'), { style: 'width:10px' }));
+  el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, ms || (undo ? 9000 : 5000));
 }
 const ACTS = {
   goal: goalForm, style: styleForm, plandetail: planDetail, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, shortcut: shortcutForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
   injury: () => healthForm({ kind: 'injury' }), illness: () => healthForm({ kind: 'illness' }), condition: () => healthForm({ kind: 'condition' }),
   clearfind: () => { filter = search = ''; shown = 60; render(); },
   more: () => { shown += 100; $('#log-list').innerHTML = logList(); },
-  sample: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData()); location.hash = '#home'; }, samplerow: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData('row')); location.hash = '#home'; }, endsample: () => Store.endSample(),
+  sample: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData()); location.hash = '#home'; }, samplerow: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData('row')); location.hash = '#home'; }, endsample: () => { if (dlg.open) dlg.close(); Store.endSample(); if (held) { const t = held; held = null; take(t); } }, damaged: damagedForm,
   tour: () => Tour.ask(true, 'welcome'), retour: () => Tour.ask(true, 'profile'), example: () => Tour.ask(false),
   clearplan: () => { const p = Store.plan; Store.set('plan', null); toast('Plan removed. Your log is unchanged.', () => Store.set('plan', p)); }
 };
@@ -972,7 +1061,8 @@ let lastRoute = null, lastHash = null;
 function render() {
   facts();
   const r = route(), typing = document.activeElement && document.activeElement.id === 'search', at = typing && document.activeElement.selectionStart;
-  const trouble = /^(Not saved|Storage is full)/.test(Store.status) ? `<div class="bar bad" role="alert">${esc(Store.status)}</div>` : '';
+  const hurt = Store.isSample ? 0 : Store.damaged.length + (Store.lost ? 1 : 0);
+  const trouble = (/^(Not saved|Storage is full)/.test(Store.status) ? `<div class="bar bad" role="alert">${esc(Store.status)}</div>` : '') + (hurt ? `<div class="bar" role="alert"><span>Some saved data is damaged and is not being used.</span><button data-act="damaged">Review and remove</button></div>` : '');
   $('#view').innerHTML = (Store.isSample || trouble ? `<div class="wrap">${trouble}${Store.isSample ? '<div class="bar"><span>Sample data. Nothing here is saved.</span><button data-act="endsample">Exit sample</button></div>' : ''}</div>` : '') + VIEWS[r]();
   $$('nav a').forEach(a => a.getAttribute('href') === '#' + r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   $('#status').textContent = Store.status;
@@ -987,8 +1077,13 @@ function receive() {
   const m = /^#add=(.*)$/s.exec(location.hash); if (!m) return;
   history.replaceState(null, '', '#log');                                  // so a reload does not send it twice
   let text; try { text = decodeURIComponent(m[1]); } catch (e) { text = m[1]; }
-  if (Store.isSample) Store.endSample(); Store.refresh(); render();
-  if (/^\s*test\s*$/i.test(text)) return toast('The link works. Nothing was added.');
+  render(); if (/^\s*test\s*$/i.test(text)) return toast('The link works. Nothing was added.');
+  take(text);
+}
+let held = null;                                                           // sent while the sample was showing: added once it is closed
+function take(text) {
+  if (blocked(text)) { held = held ? held + '\n' + text : text; return; }
+  Store.refresh(); render();
   const got = Importers.parseShared(text, Date.now()), add = {};
   if (!got.length) return toast('The Shortcut sent no workout. Check its Text step.');
   const m2 = mergeNew(Importers.clean(got.filter(x => x.sure).map(x => x.a)), '2000-01-01', add), ask = got.find(x => !x.sure && !Store.acts.some(y => x.a.dur && Importers.isDuplicate(x.a, y)));
@@ -996,9 +1091,9 @@ function receive() {
     const left = linkNew(add, m2.ids), undo = {}; Object.keys(add).forEach(k => { undo[k] = Store.acts.find(x => 'a-' + x.id === k) || null; });
     const one = m2.count === 1 && Object.values(add).find(x => undo['a-' + x.id] === null);
     Store.setMany(add);
-    if (m2.count) toast(one ? `Added ${SPORTS[one.sport].toLowerCase()}: ${[fmtDist(one.sport, one.dist), hms(one.dur)].filter(Boolean).join(', ')}.${left}` : `${m2.count} workouts added.${left}`, () => Store.setMany(undo));
+    if (m2.count) toast((one ? `Added ${SPORTS[one.sport].toLowerCase()}: ${[fmtDist(one.sport, one.dist), hms(one.dur)].filter(Boolean).join(', ')}.` : `${m2.count} workouts added.`) + left + (m2.high ? highText(m2.high) : ''), () => Store.setMany(undo));
   }
-  if (ask) { if (dlg.open) dlg.close(); logForm({ pre: ask.a }); } else if (!m2.count) toast('Already in your log');
+  if (ask) { if (dlg.open) dlg.close(); logForm({ pre: ask.a }); } else if (m2.fast) toast(`${fastText(m2.fast)}.`); else if (!m2.count) toast('Already in your log');
 }
 function shortcutForm() {
   const web = !Store.hosted && /^https?:/.test(location.protocol), url = location.href.split('#')[0] + '#add=';
