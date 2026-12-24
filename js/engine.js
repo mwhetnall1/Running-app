@@ -317,6 +317,7 @@ const styleOf = x => x === 'polarised' || x === 'threshold' ? x : 'balanced';
 
 /* Choose hard days so that hard and long days are never back to back (weeks wrap round). */
 function pickHardDays(days, longDay, want) {
+  if (!want) return [];
   const gap = (a, b) => { const g = Math.abs(a - b); return Math.min(g, 7 - g); };
   const free = days.filter(d => d !== longDay);
   let best = null;
@@ -383,7 +384,7 @@ function buildPlan(o) {
   const share = nDays <= 3 ? 0.55 : o.goal === 'marathon' ? 0.42 : 0.35;
 
   const sessions = [], weeks = [];
-  let level = v0, sinceCut = 0, cuts = 0, peak = v0;
+  let level = v0, sinceCut = 0, cuts = 0, peak = v0, turns = 0;
   const add = (date, wk, s) => {
     const size = s.sport && s.sport !== g.sport ? { dur: s.dur } : run ? sizeRun(s.steps, paces) : sizeRow(s.steps);
     sessions.push({ id: `${date}-${sessions.length}`, date, wk, sport: g.sport, ...s, ...size });
@@ -417,22 +418,22 @@ function buildPlan(o) {
     // Every other peak week the long run carries race pace, so it counts as a hard session
     const paceLong = !taper && !cut && phase === 'peak' && (o.goal === 'marathon' || o.goal === 'half') && L >= 13 && i % 2 === 0;
     if (cut || paceLong || phase === 'taper') want = Math.min(want, 1);
-    if (i === 0 && newStarter) want = null;             // new starters settle in first
+    if (nDays < 3 && phase === 'taper') want = 1;                         // two days a week: a hard session every other week, plus race pace in the taper
     const zone = 'race', test = cut && cuts % 2 === 1 && out > 3;
     const phaseKey = taper ? 'peak' : phase, qV = taper || cut ? V * 0.8 : V;
 
     /* One week in a given style. fix: {trim: [repeats to drop], plain: [slots using the Balanced session], ease: km added to each easy run} */
     const compose = (st, want, fix, crossOk) => {
       const list = [], add = (date, wk, s) => list.push([date, wk, s]);
-      const hard = want === null ? [] : pickHardDays(days, longDay, want);   // null: truly none (0 still picks one)
+      const hard = pickHardDays(days.filter(d => !newStarter || diffDays(today, addDays(wkStart, d)) >= 7), longDay, want);   // new starters settle in for seven days first
       const quality = hard.map((d, k) => {
         let pick;
         const menu = (st === 'balanced' || fix.plain.includes(k) ? MENU : STYLE_MENU[st])[o.goal][phaseKey];
         if (test && k === 0) pick = 'test';
         else if (taper) pick = [...menu[0], ...menu[1]].find(x => x.startsWith('race'));
         else {
-          const slot = hard.length === 1 ? i % 2 : k;            // one hard day: alternate the two themes
-          const opts = menu[slot]; pick = opts[Math.floor(i / 2) % opts.length];
+          const turn = nDays < 3 ? turns : i, slot = hard.length === 1 ? turn % 2 : k;   // one hard day: alternate the two themes
+          const opts = menu[slot]; pick = opts[Math.floor(turn / 2) % opts.length];
         }
         const q = run ? runQuality(pick, qV, paces, zone, prog) : rowQuality(pick, qV, prog, zone);
         if (fix.trim[k]) q.steps[1].n -= fix.trim[k];
@@ -489,10 +490,11 @@ function buildPlan(o) {
     let week = base;
     if (style !== 'balanced' && !taper) {
       // Polarised on few days: one hard day, and a race-pace long run is that day
-      const w = style === 'polarised' && nDays < 5 ? (paceLong || want === null ? null : Math.min(want, 1)) : want;
+      const w = style === 'polarised' && nDays < 5 ? Math.min(want, paceLong ? 0 : 1) : want;
       week = run ? fitVolume(fix => compose(style, w, fix, base.cross), base.km, asIs) : compose(style, w, asIs, base.cross);
     }
     for (const x of week.list) add(...x);
+    if (week.quality.length && !test) turns++;                                            // two days a week: themes alternate by session, as lighter weeks would always get the same one
     if (!taper) longs.push(L);
     if (addDays(wkStart, 6) >= today) weeks.push({ n: i + 1, start: wkStart, phase, cut });
   }

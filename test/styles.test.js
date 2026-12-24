@@ -13,11 +13,12 @@ const name = (o, st) => `${o.goal} ${st} days=${o.days} vol=${o.vol} ${o.today} 
 const each = fn => { for (const o of cases) { const base = E.buildPlan(o); for (const st of NEW) fn(E.buildPlan({ ...o, style: st }), base, o, st, name(o, st)); } };
 const early = w => w.phase !== 'taper' && w.phase !== 'race';
 
+const twoDay = o => o.days.length === 2;
 const starter = o => o.vol < (E.GOALS[o.goal].sport === 'run' ? 12 : 60);
-test('Balanced is unchanged for everyone but new starters: same output as the engine before styles were added', () => {
+test('Balanced is unchanged except for new starters and two-day plans: same output as the engine before styles were added', () => {
   const h = crypto.createHash('sha256');
-  for (const o of cases) { const p = JSON.stringify(E.buildPlan(o)); if (!starter(o)) h.update(p); for (const style of ['balanced', 'nonsense', 'constructor', null]) assert.equal(JSON.stringify(E.buildPlan({ ...o, style })), p); }
-  assert.equal(h.digest('hex'), 'f49034287b34c856c1a8a6caec049f3b9fc78146cf2bc5c01612953a9a6c29c6');
+  for (const o of cases) { const p = JSON.stringify(E.buildPlan(o)); if (!starter(o) && !twoDay(o)) h.update(p); for (const style of ['balanced', 'nonsense', 'constructor', null]) assert.equal(JSON.stringify(E.buildPlan({ ...o, style })), p); }
+  assert.equal(h.digest('hex'), '45adebbe05a5e78487b8107955697e025558c43c9a5432229843344c6503d2c2');
 });
 test('every session has a length, and hard and long days are never back to back', () => each((p, base, o, st, id) => {
   for (const s of p.sessions) assert.ok(s.race || (s.dur > 0 && s.steps.length && s.steps.every(x => (x.d || x.t) > 0 && (!x.n || x.n >= 2))), id + s.title);
@@ -73,12 +74,25 @@ test('injuries, illness and conditions ease every style', () => {
     assert.ok(H.adaptPlan(raw, [heart], T).every(s => s.race || s.steps.every(x => ['easy', 'ut2', 'xeasy'].includes(x.z)))); assert.deepEqual(H.adaptPlan(raw, [{ ...heart, cleared: true }], T), raw);
   }
 });
-test('new starters have no hard session in week one, in any style, and do have them later', () => {
+test('new starters get seven days without a hard session, whichever day they start', () => {
   let n = 0;
-  for (const o of cases.filter(starter)) for (const style of ['balanced', ...NEW]) {
-    const p = E.buildPlan({ ...o, style }), w1 = p.sessions.filter(s => s.wk === 1 && !s.race && E.diffDays(s.date, o.date) > 6);
-    assert.ok(w1.every(s => s.kind === 'easy' || s.kind === 'long'), name(o, style)); n += w1.length;
-    if (p.weeks.length > 6) assert.ok(p.sessions.some(s => HARD.includes(s.kind) && s.wk > 1 && s.wk < 6), name(o, style));
+  for (const goal of Object.keys(E.GOALS)) for (const days of DAYS) for (let d = 0; d < 7; d++) for (const style of ['balanced', ...NEW]) for (const len of [40, 87]) {
+    const today = E.addDays('2026-06-22', d), id = `${goal} ${style} ${days} from ${today}`;
+    const p = E.buildPlan({ goal, days, longDay: days[days.length - 1], vol: 0, longest: 0, today, date: E.addDays(today, len), style });
+    const hard = p.sessions.filter(s => HARD.includes(s.kind)).map(s => E.diffDays(today, s.date));
+    assert.ok(hard[0] >= 7, `${id}: day ${hard[0]}`); assert.ok(hard[0] <= (days.length === 2 ? 28 : 21), `${id}: first hard on day ${hard[0]}`); n++;
   }
-  assert.ok(n > 500);
+  assert.ok(n > 1000);
+});
+test('two days a week: a hard session every other week, using both kinds, plus race pace in the taper', () => {
+  for (const o of cases.filter(twoDay)) for (const style of ['balanced', ...NEW]) {
+    const p = E.buildPlan({ ...o, style }), id = name(o, style), n = w => p.sessions.filter(s => s.wk === w.n && (HARD.includes(s.kind) || /strides/.test(s.title))).length;
+    for (const w of p.weeks.filter(early)) assert.ok(n(w) <= (w.n % 2 ? 0 : 1), `${id} week ${w.n}`);
+    if (!starter(o)) for (const w of p.weeks.filter(w => early(w) && w.n % 2 === 0)) assert.equal(n(w), 1, `${id} week ${w.n}`);
+    if (p.weeks.length >= 23) {   // both themes reach full weeks, not only lighter ones
+      const full = p.sessions.filter(s => HARD.includes(s.kind) && early(p.weeks[s.wk - 1]) && !p.weeks[s.wk - 1].cut).map(s => s.title);
+      assert.ok(new Set(full).size >= 2, `${id}: ${full}`);
+    }
+    for (const w of p.weeks.filter(w => w.phase === 'taper')) { const full = p.sessions.filter(s => s.wk === w.n && E.diffDays(s.date, o.date) > 6); if (full.length === 2 && !starter(o)) assert.ok(full.some(s => s.steps.some(x => x.z === 'race')), id + ' taper'); }
+  }
 });
