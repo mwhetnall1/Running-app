@@ -11,6 +11,8 @@ Download the repository and open `index.html` in a browser. Nothing to install. 
 To use it on a phone, host the folder on any static host (for example GitHub Pages: Settings > Pages > Deploy from a branch). It can then be added to the home screen and works offline.
 Published as a Claude artifact, it also syncs to a private database for each signed-in person.
 
+**Training styles:** Balanced (default), Polarised and Threshold. They change which hard sessions you do. Volume growth, long sessions, lighter weeks, taper and health easing are the same in all three.
+
 ## Screens
 
 | Screen | Shows |
@@ -88,6 +90,7 @@ node --test test/*.test.js
 | Injury traffic light | Worst pain 0-3 train, 4-5 easy and shorter, 6+ stop; worse next day moves up a level. Follows the pain-monitoring approach in [Silbernagel et al. 2007](https://consensus.app/papers/details/w:4da49c5f-c08e-489d-abe1-d3dd02e57aac/?utm_source=claude_desktop), a small trial in Achilles tendinopathy. Published cut-offs vary, so the exact bands are **convention** |
 | Suspected stress fracture | Stops loading until a clinician clears it, then any pain stops it again |
 | Illness | The "neck check": **convention** |
+| Training styles | Session menus are **coaching convention**. Sub-threshold pace is 82-86% of VDOT. Running weeks are kept within 2 km of Balanced; 4-day Polarised plans starting from very low mileage can be lighter |
 | Weekly growth, lighter fourth week, goal realism, taper size | **Coaching convention** |
 
 This is general guidance, not medical advice. The health log cannot diagnose.

@@ -56,7 +56,7 @@ function aim(z, sport, goalKey) {
     const P = f && E.runPaces(f.value, F.weekKm), u = '/' + unit();
     if (z === 'hill') return { rpe: '8', tail: 'walk or jog down' };
     if (z === 'race') { const r = E.racePaceFor(goalKey, F.plan && F.plan.target, f && f.value, F.weekKm); return r ? { v: pace(r), u } : { word: 'Goal effort' }; }
-    return { v: P ? rng(P[z], pace) : '', u, hr: z === 'easy' ? hr('easy') : z === 'threshold' ? hr('threshold') : '', rpe: { easy: '3', steady: '5', threshold: '7', interval: '8–9', rep: '8' }[z] };
+    return { v: P ? rng(P[z], pace) : '', u, hr: z === 'easy' ? hr('easy') : z === 'threshold' || z === 'subthreshold' ? hr('threshold') : '', rpe: { easy: '3', steady: '5', subthreshold: '6', threshold: '7', interval: '8–9', rep: '8' }[z] };
   }
   const S = f && E.rowSplits(f.value), u = '/500 m', rate = String(goalKey === 'row5k' && z === 'race' ? '26-30' : E.ROW_RATE[z]).replace('-', '–');
   if (z === 'race') { const s = E.racePaceFor(goalKey, F.plan && F.plan.target, f && f.value); return s ? { v: split(s), u, rate } : { word: 'Goal effort', rate }; }
@@ -90,7 +90,7 @@ const ICON = {
   bike: '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-7h5l3 7M10 9l3 7h-7M14 6h2l-1 3M8.5 7h3"/>',
   swim: '<circle cx="17" cy="8" r="2"/><path d="M4 13l5-5 5 5M3 17c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1 1.5 1 3 1"/>',
   other: '<path d="M3 12h4l2.5-6 4 12 2.5-6h5"/>',
-  alert: '<path d="M12 4l9 16H3zM12 10v4M12 17h.01"/>', check: '<path d="M4 12.5l5 5L20 6.5"/>', next: '<path d="M9 5l7 7-7 7"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>', ease: '<path d="M4 8l8 5 8-5M4 14l8 5 8-5"/>', stop: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>', moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5z"/>'
+  alert: '<path d="M12 4l9 16H3zM12 10v4M12 17h.01"/>', check: '<path d="M4 12.5l5 5L20 6.5"/>', next: '<path d="M9 5l7 7-7 7"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>', info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/>', ease: '<path d="M4 8l8 5 8-5M4 14l8 5 8-5"/>', stop: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h8"/>', moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5z"/>'
 };
 const icon = (n, small) => `<svg class="ic${small ? ' s' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ICON.other}</svg>`;
 /* Large number, small unit */
@@ -225,8 +225,8 @@ function weekCard() {
 function planCard() {
   const { plan, t } = F, g = E.GOALS[plan.goal], w = weekVolumes(), left = E.diffDays(t, plan.date), past = w.filter(x => x.end < t).length, val = planUnit();
   const due = plan.sessions.filter(s => s.date <= t && !s.race && s.sport === g.sport).reduce((n, s) => n + val(s), 0), done = w.reduce((n, x) => n + x.done, 0);
-  return `<section class="card"><div class="head"><h2>${esc(g.name)}</h2><details class="menu"><summary>Manage plan</summary><div><button data-act="goal">Change goal or rebuild</button>${plan.date >= t ? '<button data-act="calendar">Add to calendar</button>' : ''}<button data-act="clearplan">Remove plan</button></div></details></div>
-    <span class="fig">${left > 0 ? fig(`${left} ${left === 1 ? 'day' : 'days'}`) : left === 0 ? 'Today' : 'Finished'}</span><p class="soft">${date(plan.date, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+  return `<section class="card"><div class="head"><h2>${esc(g.name)}</h2><details class="menu"><summary>Manage plan</summary><div>${left > 0 ? '<button data-act="style">Change style</button>' : ''}<button data-act="goal">Change goal or rebuild</button>${plan.date >= t ? '<button data-act="calendar">Add to calendar</button>' : ''}<button data-act="clearplan">Remove plan</button></div></details></div>
+    <span class="fig">${left > 0 ? fig(`${left} ${left === 1 ? 'day' : 'days'}`) : left === 0 ? 'Today' : 'Finished'}</span><p class="soft">${date(plan.date, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</p><p class="soft">${STYLES[E.styleOf(plan.style)].name} style</p>
     <div class="segs" role="img" aria-label="${past} of ${w.length} weeks completed">${w.map(x => `<i class="${x.end < t ? 'past' : x.start <= t ? 'cur' : ''}">${x.start <= t && x.end >= t ? `<u style="width:${Math.round(E.diffDays(x.start, t) / 7 * 100)}%"></u>` : ''}</i>`).join('')}</div>
     <div class="keys3"><div class="key"><b>${past} <span class="soft">of ${w.length}</span></b><span>Weeks done</span></div><div class="key"><b>${fig(volText(done))}</b><span>of ${volText(due)} planned so far</span></div></div>
     <div class="foot"><button class="link" data-act="plandetail">Season and training zones</button></div></section>`;
@@ -258,7 +258,7 @@ function planDetail() {
     const cur = t >= x.start && t <= x.end, top = Math.max(x.plan, x.done);
     return `<button data-week="${x.start}" ${cur ? 'aria-current="true"' : ''} aria-label="Week ${x.n}, ${PHASES[x.phase]}${x.cut ? ', lighter' : ''}: ${volText(x.plan)} planned, ${volText(x.done)} done"><i style="height:${Math.max(top / mx * 100, 2)}%"><u style="height:${top ? x.done / top * 100 : 0}%"></u></i></button>`;
   }).join('')}</div><div class="row between soft" style="margin-top:4px"><small>${date(w[0].start)}</small><small>${date(plan.date)}</small></div><div class="keys"><span><i style="background:var(--ink)"></i>Done</span><span><i style="background:var(--inset);box-shadow:inset 0 0 0 1px var(--edge)"></i>Planned</span></div>
-  ${zonesTable(g.sport)}<details class="more"><summary>How this plan works</summary><p>Volume grows gradually, with a lighter week after every three. Hard days are kept apart, and at least three quarters of your time stays easy.</p><p style="margin-top:8px">${g.sport === 'run' ? 'No long run goes more than 10% beyond your longest of the previous 30 days, the change most clearly linked to overuse injury.' : 'Most of it is low-rate UT2. Threshold pieces come next, then 1000s and 500s at race split.'}</p><p style="margin-top:8px">Before race day the volume drops but the speed stays, so you arrive fresh.</p></details>
+  ${zonesTable(g.sport)}<details class="more"><summary>How this plan works</summary><p>Volume grows gradually, with a lighter week after every three. Hard days are kept apart, and at least three quarters of your time stays easy.</p><p style="margin-top:8px">${g.sport === 'run' ? 'No long run goes more than 10% beyond your longest of the previous 30 days, the change most clearly linked to overuse injury.' : `Most of it is low-rate UT2. ${{ balanced: 'Threshold pieces come next, then 1000s and 500s at race split.', polarised: 'The hard days are 1000s and one-minute sprints, then race split as the race gets closer.', threshold: 'The hard days are threshold pieces and UT1, then race split as the race gets closer.' }[E.styleOf(plan.style)]}`}</p><p style="margin-top:8px">Before race day the volume drops but the speed stays, so you arrive fresh.</p></details>
   <div class="actions"><button data-act="close">Close</button></div></div>`);
 }
 function dayCard(d) {
@@ -272,7 +272,7 @@ function zonesTable(sport) {
   let rows;
   if (sport === 'run') {
     const P = E.runPaces(f.value, F.weekKm), r = a => Array.isArray(a) ? `${pace(a[1])}–${pace(a[0])}` : pace(a);
-    rows = [['Easy and long', r(P.easy), 'easy'], ['Marathon', r(P.marathon), 'steady'], ['Threshold', r(P.threshold), 'threshold'], ['VO2max intervals', r(P.interval), 'hard'], ['Repetitions', r(P.rep), '']];
+    rows = [['Easy and long', r(P.easy), 'easy'], ['Marathon', r(P.marathon), 'steady'], ...(F.plan && F.plan.style === 'threshold' ? [['Sub-threshold', r(P.subthreshold), 'threshold']] : []), ['Threshold', r(P.threshold), 'threshold'], ['VO2max intervals', r(P.interval), 'hard'], ['Repetitions', r(P.rep), '']];
   } else {
     const S = E.rowSplits(f.value), r = a => Array.isArray(a) ? `${split(a[1])}–${split(a[0])}` : split(a);
     rows = [['UT2, steady', r(S.ut2), 'easy'], ['UT1, firm', r(S.ut1), 'steady'], ['Threshold', r(S.at), 'threshold'], ['VO2max', r(S.tr), 'hard'], ['2k race', r(S.race), '']];
@@ -422,7 +422,7 @@ const fromM = (m, s) => dUnit(s) === 'm' ? Math.round(m) : +(m / (miles() ? MI :
 
 function logForm(arg) {
   const old = arg && arg.edit && F.acts.find(a => a.id === arg.edit), s = arg && arg.session && F.plan && F.plan.sessions.find(x => x.id === arg.session);
-  const pre = arg && arg.pre, a = old || (pre ? { type: 'easy', rpe: 3, ...pre } : s ? { sport: s.sport, date: s.date > F.t ? F.t : s.date, dist: s.test ? s.steps.find(x => x.z === 'max').d : s.sport === 'run' || s.race ? s.dist : 0, type: s.race ? 'race' : s.test ? 'test' : s.kind === 'long' ? 'long' : s.kind === 'easy' ? 'easy' : 'workout', rpe: s.race ? 10 : s.test ? 10 : { easy: 3, long: 4, steady: 6, threshold: 7, hard: 8 }[s.kind] } : { sport: F.acts[0] ? F.acts[0].sport : 'run', date: '', type: 'easy', rpe: 3 });
+  const pre = arg && arg.pre, a = old || (pre ? { type: 'easy', rpe: 3, ...pre } : s ? { sport: s.sport, date: s.date > F.t ? F.t : s.date, dist: s.test ? s.steps.find(x => x.z === 'max').d : s.sport === 'run' || s.race ? s.dist : 0, type: s.race ? 'race' : s.test ? 'test' : s.kind === 'long' ? 'long' : s.kind === 'easy' ? 'easy' : 'workout', rpe: s.race ? 10 : s.test ? 10 : s.steps.some(x => x.z === 'subthreshold') ? 6 : { easy: 3, long: 4, steady: 6, threshold: 7, hard: 8 }[s.kind] } : { sport: F.acts[0] ? F.acts[0].sport : 'run', date: '', type: 'easy', rpe: 3 });
   show(`<form id="f-log" novalidate><h2 id="dlg-title">${old ? 'Edit activity' : pre ? 'Check this workout' : s ? 'Log: ' + esc(s.title.toLowerCase()) : 'Log activity'}</h2>${pre ? '<p class="soft">Sent from your iPhone. Some details were missing or had no units, so check them before saving.</p>' : ''}<div class="fields">
     <fieldset class="full"><legend>Sport</legend><div class="chips">${Object.keys(SPORTS).map(k => `<label><input type="radio" id="l-sport-${k}" name="sport" value="${k}" ${k === a.sport ? 'checked' : ''}><span>${icon(k)}${SPORTS[k]}</span></label>`).join('')}</div></fieldset>
     ${field('l-date', 'Date', `<input id="l-date" type="date" value="${a.date || F.t}">`)}
@@ -479,24 +479,76 @@ function changeSession(id, change) {
   const p = Store.plan; Store.set('plan', { ...p, sessions: p.sessions.map(s => s.id === id ? { ...s, ...change } : s).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0) });
 }
 
+/* ---------- training style ---------- */
+const STYLES = {
+  balanced: { name: 'Balanced', text: 'Mostly easy, with a mix of threshold and faster work.', label: 'Well studied' },
+  polarised: { name: 'Polarised', text: 'Easy days very easy, hard days properly hard.', label: 'Well studied' },
+  threshold: { name: 'Threshold', text: 'Frequent controlled work, with few all\u2011out sessions.', label: 'Some evidence' }
+};
+const stylePicker = now => `<fieldset class="full"><legend>Training style</legend><div class="styles">${Object.entries(STYLES).map(([k, s]) => `<label><input type="radio" id="style-${k}" name="style" value="${k}" ${k === now ? 'checked' : ''}><span class="opt"><b>${s.name}</b><small>${s.label}</small><span>${s.text}</span></span></label>`).join('')}</div>
+  <details class="info"><summary aria-label="What the labels mean"><span class="hint">Studies show similar results on average. Pick the one you'll stick to.</span>${icon('info')}</summary><p class="hint">The labels show how much research exists, not which style works best.</p></details></fieldset>`;
+const pickedStyle = () => $('input[name=style]:checked').value;
+const weekly = (sport, v) => sport === 'run' ? `${Math.round(miles() ? v * 1000 / MI : v)} ${unit()}` : `${Math.round(v)} min`;
+/* Suggest Balanced to anyone still building up. A suggestion only: it never blocks. */
+const styleNote = (style, sport, vol) => style === 'balanced' || vol >= (sport === 'run' ? 20 : 120) ? '' : noteHtml({ level: 'warn', text: `Balanced is a gentler start until you have built up to ${weekly(sport, sport === 'run' ? 20 : 120)} a week.` });
+/* Hard work already done yesterday or today: the first new session after it is kept easy, so hard days never touch. */
+function easeSeam(sessions, kept) {
+  const hard = new Set([...kept.filter(s => F.m[s.id] && DEMANDING.includes(s.kind)).map(s => s.date), ...F.acts.filter(a => ['workout', 'long', 'race', 'test'].includes(a.type)).map(a => a.date)]);
+  return sessions.map(s => {
+    if (s.race || !DEMANDING.includes(s.kind) || !(hard.has(s.date) || hard.has(E.addDays(s.date, -1)))) return s;
+    const row = s.sport === 'row', f = s.kind === 'long' ? 0.5 : 0.7, d = row ? 0 : Math.max(3000, Math.round(s.dist * f / 500) * 500), dur = row ? Math.max(1200, Math.round(s.dur * f / 300) * 300) : Math.round(s.dur * d / s.dist * 1.05);
+    return { ...s, title: row ? 'UT2 steady row' : 'Easy run', kind: 'easy', why: 'Kept easy because you have just done a demanding session.', steps: [row ? { t: dur, z: 'ut2', label: 'Steady, able to chat' } : { d, z: 'easy', label: 'Easy, able to chat' }], ...(row ? {} : { dist: d }), dur };
+  });
+}
+/* Build a plan from the form's answers. Rebuilding the same goal keeps past weeks and a session already done today. */
+function makePlan(o, p) {
+  let { sessions, weeks } = E.buildPlan({ ...o, today: F.t }), kept = [];
+  if (p && p.goal === o.goal) {
+    const s0 = weeks[0].start, doneToday = p.sessions.find(s => s.date === F.t && F.m[s.id]);
+    if (doneToday) sessions = sessions.filter(s => s.date !== F.t);
+    kept = p.sessions.filter(s => s.date < F.t || s === doneToday);
+    weeks = [...p.weeks.filter(w => w.start < s0), ...weeks].map((w, i) => ({ ...w, n: i + 1 }));
+  }
+  return { goal: o.goal, date: o.date, target: o.target, days: o.days, longDay: o.longDay, cross: o.cross, vol: o.vol, style: o.style, created: F.t, sessions: [...kept, ...easeSeam(sessions, kept)], weeks };
+}
+function styleForm() {
+  const p = Store.plan; if (!p || p.date <= F.t) return;
+  const now = E.styleOf(p.style), g = E.GOALS[p.goal];
+  if (E.diffDays(F.t, p.date) < 7) return show(`<div class="body"><h2 id="dlg-title">Change style</h2><p style="margin-top:8px">Your race is less than a week away. The final week is the same in every style, so there is nothing to change.</p><div class="actions"><button data-act="close">Close</button></div></div>`);
+  const logged = E.weeklyVolume(F.acts, g.sport, F.t, 4), vol = logged || p.vol || 0, f = F.fit[g.sport], cur = p.weeks.filter(w => w.start <= F.t).pop();
+  const make = style => makePlan({ ...p, style, vol, longest: E.longestRecent(F.acts, g.sport, F.t), fit: f && f.value }, p);
+  const restart = cur && cur.phase !== 'base' && make(now).weeks.some(w => w.start >= E.monday(F.t) && w.phase === 'base');
+  show(`<form id="f-style" novalidate><h2 id="dlg-title">Change style</h2><div class="fields">${stylePicker(now)}</div><div id="y-note" aria-live="polite"></div>
+    <h3 style="margin-top:24px">If you change</h3><ul class="plain"><li>Past weeks, logged sessions and anything you have done today stay.</li><li>The rest is rebuilt from today, using ${logged ? 'your last four weeks' : 'the amount you set'}: about ${weekly(g.sport, vol)} a week.</li>${restart ? '<li>Training goes back to base work before building up again.</li>' : ''}<li><b>Future sessions you moved or skipped will reset.</b></li></ul>
+    <p class="err" id="err" role="alert"></p><div class="actions"><button class="main" id="y-go">Change style</button><button type="button" data-act="close">Cancel</button></div></form>`, 'style');
+  const upd = () => { $('#y-go').disabled = pickedStyle() === now; $('#y-note').innerHTML = styleNote(pickedStyle(), g.sport, vol); };
+  dlg.oninput = upd; upd();
+  $('#f-style').onsubmit = e => {
+    e.preventDefault(); const style = pickedStyle(); if (style === now) return;
+    let plan; try { plan = make(style); } catch (x) { return fail(x.message); }
+    dlg.close(); Store.set('plan', plan); location.hash = '#home'; toast(`Changed to ${STYLES[style].name}`, () => Store.set('plan', p));
+  };
+}
+
 function goalForm() {
   const p = Store.plan && Store.plan.date > F.t ? Store.plan : null, g0 = p ? p.goal : F.plan ? F.plan.goal : 'run10k', days = p ? p.days : [1, 3, 5, 6];
-  show(`<form id="f-goal" novalidate><h2 id="dlg-title">${p ? 'Change or rebuild your plan' : 'Set a goal'}</h2><p class="soft">${p ? 'Past weeks stay in place. The rest is rebuilt from today.' : 'You can change all of this later.'}</p><div class="fields">
+  show(`<form id="f-goal" novalidate><h2 id="dlg-title">${p ? 'Change or rebuild your plan' : 'Set a goal'}</h2><p class="soft">${p ? 'Past weeks stay in place. The rest is rebuilt from today, so future sessions you moved or skipped will reset.' : 'You can change all of this later.'}</p><div class="fields">
     <fieldset class="full"><legend>Goal</legend><div class="chips">${Object.entries(E.GOALS).map(([k, g]) => `<label><input type="radio" id="g-${k}" name="goal" value="${k}" ${k === g0 ? 'checked' : ''}><span>${g.name}</span></label>`).join('')}</div></fieldset>
     ${field('g-date', 'Race or test date', `<input id="g-date" type="date" value="${p ? p.date : ''}" min="${E.addDays(F.t, 7)}" max="${E.addDays(F.t, 371)}">`, '<span id="g-weeks"></span>')}
     <fieldset><legend>Target time</legend>${hmsFields('g', p && p.target, true)}<span class="hint">Optional. Leave blank to train from current fitness.</span></fieldset>
     <fieldset class="full"><legend>Days you can train</legend><div class="chips">${WEEK.map((d, i) => `<label><input type="checkbox" id="g-day-${i}" name="day" value="${i}" ${days.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</div></fieldset>
+    ${stylePicker(E.styleOf(p && p.style))}
     ${field('g-long', 'Longest session on', `<select id="g-long">${options(Object.fromEntries(WEEK.map((d, i) => [i, d])), String(p ? p.longDay : 6))}</select>`)}
     ${field('g-cross', 'Swap one easy day for', `<select id="g-cross"></select>`)}
     ${field('g-vol', '<span id="g-vol-l"></span>', '<input id="g-vol" inputmode="decimal" autocomplete="off">', '<span id="g-vol-h"></span>')}
     ${field('g-longest', '<span id="g-lg-l"></span>', '<input id="g-longest" inputmode="decimal" autocomplete="off">', 'Used to keep your long sessions safe')}
     <fieldset class="full" id="g-bench"><legend>A recent best effort</legend><div class="fields" style="margin:0"><div><select id="g-bd" aria-label="Distance of your recent best effort"></select></div>${hmsFields('g-b', 0, true)}</div><span class="hint" id="g-bh"></span></fieldset></div>
-    <div id="g-check" aria-live="polite"></div><p class="err" id="err" role="alert"></p><div class="actions"><button class="main">${p ? 'Rebuild plan' : 'Create plan'}</button><button type="button" data-act="close">Cancel</button></div></form>`, 'goal');
+    <div id="g-style" aria-live="polite"></div><div id="g-check" aria-live="polite"></div><p class="err" id="err" role="alert"></p><div class="actions"><button class="main">${p ? 'Rebuild plan' : 'Create plan'}</button><button type="button" data-act="close">Cancel</button></div></form>`, 'goal');
   const key = () => $('input[name=goal]:checked').value; let sport = null;
   const read = () => {
     const goal = key(), g = E.GOALS[goal], run = g.sport === 'run', k = run && miles() ? MI / 1000 : 1, bt = readHms('g-b'), bd = +val('g-bd');
     const prof = bt ? { ...F.profile, bench: { ...(F.profile.bench || {}), [g.sport]: { dist: bd, dur: bt, date: F.t } } } : F.profile;
-    return { goal, g, date: val('g-date'), target: readHms('g') || null, days: $$('input[name=day]:checked').map(x => +x.value), longDay: +val('g-long'), cross: val('g-cross'), vol: n('g-vol') * k, longest: n('g-longest') * k, prof, bt, bd, fit: E.estimateFitness(F.acts, prof, g.sport, F.t) };
+    return { goal, g, date: val('g-date'), target: readHms('g') || null, days: $$('input[name=day]:checked').map(x => +x.value), longDay: +val('g-long'), cross: val('g-cross'), style: pickedStyle(), vol: n('g-vol') * k, longest: n('g-longest') * k, prof, bt, bd, fit: E.estimateFitness(F.acts, prof, g.sport, F.t) };
   };
   const upd = () => {
     const g = E.GOALS[key()], run = g.sport === 'run';
@@ -511,6 +563,7 @@ function goalForm() {
     const o = read(), w = o.date ? Math.floor(E.diffDays(F.t, o.date) / 7) : null;
     $('#g-weeks').textContent = w === null ? `${g.weeks} weeks is ideal: around ${date(E.addDays(F.t, g.weeks * 7))}` : `${w} weeks away. ${g.weeks} is ideal.`;
     $('#g-check').innerHTML = w > 0 ? E.goalCheck(o.goal, o.target, o.fit && o.fit.value, w, o.vol).map(noteHtml).join('') : '';
+    $('#g-style').innerHTML = val('g-vol') ? styleNote(o.style, g.sport, o.vol) : '';
   };
   dlg.oninput = upd; upd();
   $('#f-goal').onsubmit = e => {
@@ -519,17 +572,9 @@ function goalForm() {
     if (!o.date) return fail('Choose a date for your race or test.');
     if (o.target && o.target / o.g.dist * 1000 < (o.g.sport === 'run' ? 140 : 150)) return fail('That target is beyond world-record pace. Check hours, minutes and seconds.');
     if (o.bt && (o.g.sport === 'run' ? o.bt / o.bd * 1000 < 140 : o.bt / o.bd * 500 < 70)) return fail('That best effort is too fast to be right. Check hours, minutes and seconds.');
-    let built;
-    try { built = E.buildPlan({ ...o, fit: o.fit && o.fit.value, today: F.t }); } catch (x) { return fail(x.message); }
-    let { sessions, weeks } = built;
-    if (p && p.goal === o.goal) {                                         // keep history when rebuilding the same goal
-      const s0 = weeks[0].start, doneToday = p.sessions.find(s => s.date === F.t && F.m[s.id]);
-      if (doneToday) sessions = sessions.filter(s => s.date !== F.t);
-      sessions = [...p.sessions.filter(s => s.date < F.t || s === doneToday), ...sessions];
-      weeks = [...p.weeks.filter(w => w.start < s0), ...weeks].map((w, i) => ({ ...w, n: i + 1 }));
-    }
+    let plan;
+    try { plan = makePlan({ ...o, fit: o.fit && o.fit.value }, p); } catch (x) { return fail(x.message); }
     dlg.close();
-    const plan = { goal: o.goal, date: o.date, target: o.target, days: o.days, longDay: o.longDay, cross: o.cross, vol: o.vol, created: F.t, sessions, weeks };
     Store.setMany({ plan, ...(o.bt ? { profile: o.prof } : {}) });
     location.hash = '#home'; toast('Your plan is ready');
   };
@@ -781,7 +826,7 @@ function toast(msg, undo) {
   el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, undo ? 9000 : 5000);
 }
 const ACTS = {
-  goal: goalForm, plandetail: planDetail, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, shortcut: shortcutForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
+  goal: goalForm, style: styleForm, plandetail: planDetail, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, shortcut: shortcutForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
   injury: () => healthForm({ kind: 'injury' }), illness: () => healthForm({ kind: 'illness' }), condition: () => healthForm({ kind: 'condition' }),
   clearfind: () => { filter = search = ''; shown = 60; render(); },
   more: () => { shown += 100; $('#log-list').innerHTML = logList(); },

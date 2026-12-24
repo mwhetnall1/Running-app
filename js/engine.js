@@ -45,7 +45,7 @@ function runPaces(vd, weekKm) {
   const race = d => predictRun(vd, d, weekKm) / d * 1000;
   return {
     easy: [at(0.62), at(0.72)], long: [at(0.62), at(0.72)], steady: [at(0.75), at(0.80)],
-    marathon: race(42195), half: race(21097.5), threshold: at(0.88), tenk: race(10000),
+    marathon: race(42195), half: race(21097.5), subthreshold: [at(0.82), at(0.86)], threshold: at(0.88), tenk: race(10000),
     interval: at(0.975), fivek: race(5000), rep: race(1609.34)
   };
 }
@@ -232,6 +232,12 @@ function runQuality(kind, V, paces, goalPaceZone, prog) {
       return { title: 'Threshold intervals', kind: 'threshold', why: 'Raises the pace you can hold for about an hour, the strongest lever from 10K upwards.',
         steps: wrap([{ n, t: rep * 60, z: 'threshold', r: rep >= 10 ? 120 : 75, label: 'Comfortably hard' }]) };
     }
+    case 'subLong': case 'subShort': {                                    // sized like 'tempo', at the slower pace
+      const min = clamp(vol(0.10, 1.5, 12) * est.run(paces, 'subthreshold') / 60, 12, 42);
+      const rep = kind === 'subShort' ? 3 : min >= 24 ? 8 : 6, n = Math.max(2, Math.round(min / rep));
+      return { title: kind === 'subShort' ? 'Short controlled intervals' : 'Long controlled intervals', kind: 'threshold', why: 'Steady work just below threshold. Finish feeling you could do more.',
+        steps: wrap([{ n, t: rep * 60, z: 'subthreshold', r: 60, label: 'Controlled, not all-out' }]) };
+    }
     case 'vo2': {
       const rep = paces.interval > 330 ? 600 : paces.interval > 270 ? 800 : 1000;    // keeps reps near 3-5 min
       const n = clamp(Math.round(vol(0.08, 2.4, 8) * 1000 / rep), 4, 8);
@@ -286,6 +292,29 @@ const MENU = {                                                           // [fir
   row5k:    { base: [['ut1'], ['at']], build: [['at'], ['tr']], peak: [['race5k'], ['at', 'tr']] }
 };
 
+/* Other training styles: which hard sessions fill the same slots. 'balanced' is MENU above.
+   Every peak menu needs a race-pace session, because the taper looks for one. */
+const SUB = { base: [['subLong'], ['subShort']], build: [['subLong'], ['subShort']] };
+const STYLE_MENU = {
+  polarised: {
+    run5k:    { base: [['hills'], ['vo2']], build: [['vo2'], ['reps']], peak: [['race5k'], ['vo2', 'reps']] },
+    run10k:   { base: [['hills'], ['vo2']], build: [['vo2'], ['hills', 'reps']], peak: [['race10k'], ['vo2']] },
+    half:     { base: [['hills'], ['vo2']], build: [['vo2'], ['hills']], peak: [['raceHalf'], ['vo2']] },
+    marathon: { base: [['hills'], ['vo2']], build: [['vo2'], ['hills']], peak: [['raceMar'], ['vo2']] },
+    row2k:    { base: [['tr'], ['an']], build: [['tr'], ['an']], peak: [['race2k'], ['tr']] },
+    row5k:    { base: [['tr'], ['an']], build: [['tr'], ['an']], peak: [['race5k'], ['tr']] }
+  },
+  threshold: {
+    run5k:    { ...SUB, peak: [['race5k'], ['subShort']] },
+    run10k:   { ...SUB, peak: [['race10k'], ['subShort']] },
+    half:     { ...SUB, peak: [['raceHalf'], ['subLong']] },
+    marathon: { ...SUB, peak: [['raceMar'], ['subLong']] },
+    row2k:    { base: [['at'], ['ut1']], build: [['at'], ['ut1']], peak: [['race2k'], ['at']] },
+    row5k:    { base: [['at'], ['ut1']], build: [['at'], ['ut1']], peak: [['race5k'], ['at']] }
+  }
+};
+const styleOf = x => x === 'polarised' || x === 'threshold' ? x : 'balanced';
+
 /* Choose hard days so that hard and long days are never back to back (weeks wrap round). */
 function pickHardDays(days, longDay, want) {
   const gap = (a, b) => { const g = Math.abs(a - b); return Math.min(g, 7 - g); };
@@ -302,10 +331,33 @@ function pickHardDays(days, longDay, want) {
   return best ? best.set : [];
 }
 
+/* Keep a styled running week within 2 km of the Balanced one: fewer repeats first (never below 3), then easy
+   distance inside its usual limits, then the Balanced session itself. */
+const VOLUME_GAP = 2;
+function fitVolume(make, km, asIs) {
+  let best = null;
+  const off = w => Math.abs(w.km - km), ok = w => { if (!best || off(w) < off(best) - 1e-9) best = w; return off(w) <= VOLUME_GAP + 1e-9; };
+  const n = make(asIs).quality.length;
+  for (const plain of [[], [1], [0], [0, 1]]) {
+    if (plain.some(k => k >= n)) continue;
+    const trim = [0, 0]; let w = make({ trim, plain, ease: 0 });
+    while (!ok(w) && w.km > km) {
+      const size = k => { const m = w.quality[k].q.steps[1]; return m.n > 3 && !plain.includes(k) ? m.n : 0; };
+      const k = [0, 1].filter(k => k < n && size(k)).sort((a, b) => size(b) - size(a))[0];
+      if (k === undefined) break;
+      trim[k]++; w = make({ trim: [...trim], plain, ease: 0 });
+    }
+    if (ok(w)) return w;
+    const dir = w.km > km ? -0.5 : 0.5;
+    for (let e = dir; Math.abs(e) <= 16; e += dir) { const x = make({ trim, plain, ease: e }); if (ok(x)) return x; if ((x.km - km) * dir > 0) break; }
+  }
+  return best;
+}
+
 /* ---------- plan ----------
-   o: {goal, date, days:[0-6], longDay, vol, longest, fit, cross (sport or ''), today} */
+   o: {goal, date, days:[0-6], longDay, vol, longest, fit, cross (sport or ''), today, style ('balanced' if missing)} */
 function buildPlan(o) {
-  const g = GOALS[o.goal], run = g.sport === 'run', today = o.today;
+  const g = GOALS[o.goal], run = g.sport === 'run', today = o.today, style = styleOf(o.style);
   const total = diffDays(today, o.date);
   if (total < 7) throw new Error('Pick a race date at least a week away.');
   if (total > 371) throw new Error('Pick a race date within a year. For something further off, train for a shorter goal first.');
@@ -365,65 +417,81 @@ function buildPlan(o) {
     const paceLong = !taper && !cut && phase === 'peak' && (o.goal === 'marathon' || o.goal === 'half') && L >= 13 && i % 2 === 0;
     if (cut || paceLong || phase === 'taper') want = Math.min(want, 1);
     if (i === 0 && (o.vol || 0) < (run ? 12 : 60)) want = 0;             // new starters settle in first
-    const hard = pickHardDays(days, longDay, want);
-    const menu = MENU[o.goal][taper ? 'peak' : phase];
-    const zone = 'race';
-    const test = cut && cuts % 2 === 1 && out > 3;
-    const quality = hard.map((d, k) => {
-      let pick;
-      if (test && k === 0) pick = 'test';
-      else if (taper) pick = [...menu[0], ...menu[1]].find(x => x.startsWith('race'));
-      else {
-        const slot = hard.length === 1 ? i % 2 : k;            // one hard day: alternate the two themes
-        const opts = menu[slot]; pick = opts[Math.floor(i / 2) % opts.length];
-      }
-      const qV = taper || cut ? V * 0.8 : V;
-      return { d, q: run ? runQuality(pick, qV, paces, zone, prog) : rowQuality(pick, qV, prog, zone) };
-    });
+    const zone = 'race', test = cut && cuts % 2 === 1 && out > 3;
+    const phaseKey = taper ? 'peak' : phase, qV = taper || cut ? V * 0.8 : V;
 
-    // Easy days share what is left
-    const used = L + quality.reduce((s, x) => s + (run ? sizeRun(x.q.steps, paces).dist / 1000 : sizeRow(x.q.steps).dur / 60), 0);
-    const easyDays = days.filter(d => d !== longDay && !hard.includes(d));
-    const minE = run ? 3 : 25;
-    const each = easyDays.length ? clamp((V - used) / easyDays.length, minE, Math.max(minE, Math.min(L * 0.8, run ? 16 : 75))) : 0;
-    const afterLong = (longDay + 1) % 7;
-    // Cross-training replaces the easy day furthest from the long session
-    const crossDay = o.cross && easyDays.length > 1 && !taper ? easyDays.find(d => d !== afterLong) : null;
+    /* One week in a given style. fix: {trim: [repeats to drop], plain: [slots using the Balanced session], ease: km added to each easy run} */
+    const compose = (st, want, fix, crossOk) => {
+      const list = [], add = (date, wk, s) => list.push([date, wk, s]);
+      const hard = want === null ? [] : pickHardDays(days, longDay, want);   // null: truly none (0 still picks one)
+      const quality = hard.map((d, k) => {
+        let pick;
+        const menu = (st === 'balanced' || fix.plain.includes(k) ? MENU : STYLE_MENU[st])[o.goal][phaseKey];
+        if (test && k === 0) pick = 'test';
+        else if (taper) pick = [...menu[0], ...menu[1]].find(x => x.startsWith('race'));
+        else {
+          const slot = hard.length === 1 ? i % 2 : k;            // one hard day: alternate the two themes
+          const opts = menu[slot]; pick = opts[Math.floor(i / 2) % opts.length];
+        }
+        const q = run ? runQuality(pick, qV, paces, zone, prog) : rowQuality(pick, qV, prog, zone);
+        if (fix.trim[k]) q.steps[1].n -= fix.trim[k];
+        return { d, q };
+      });
 
-    for (const d of days) {
-      const date = addDays(wkStart, d), left = diffDays(date, o.date);
-      if (date < today || left <= 0) continue;
-      const phaseWk = i + 1;
-      if (left <= 6) {                                                   // final six days: rest, one short sharpener
-        if (left === 1) {
-          if (nDays >= 5) add(date, phaseWk, { title: 'Shakeout', kind: 'easy', why: 'Keeps you loose. Skip it if you would rather rest.', steps: run ? [{ d: 3000, z: 'easy', label: 'Very easy' }, { n: 3, t: 20, z: 'rep', r: 70, label: 'Relaxed strides' }] : [{ t: 900, z: 'ut2', label: 'Very easy' }, { n: 3, t: 20, z: 'race', r: 70, label: 'Relaxed bursts' }] });
+      // Easy days share what is left
+      const used = L + quality.reduce((s, x) => s + (run ? sizeRun(x.q.steps, paces).dist / 1000 : sizeRow(x.q.steps).dur / 60), 0);
+      const easyDays = days.filter(d => d !== longDay && !hard.includes(d));
+      const minE = run ? 3 : 25;
+      const maxE = Math.max(minE, Math.min(L * 0.8, run ? 16 : 75));
+      const each = easyDays.length ? clamp(clamp((V - used) / easyDays.length, minE, maxE) + fix.ease, minE, maxE) : 0;
+      const afterLong = (longDay + 1) % 7;
+      // Cross-training replaces the easy day furthest from the long session
+      const crossDay = crossOk && o.cross && easyDays.length > 1 && !taper ? easyDays.find(d => d !== afterLong) : null;
+
+      for (const d of days) {
+        const date = addDays(wkStart, d), left = diffDays(date, o.date);
+        if (date < today || left <= 0) continue;
+        const phaseWk = i + 1;
+        if (left <= 6) {                                                   // final six days: rest, one short sharpener
+          if (left === 1) {
+            if (nDays >= 5) add(date, phaseWk, { title: 'Shakeout', kind: 'easy', why: 'Keeps you loose. Skip it if you would rather rest.', steps: run ? [{ d: 3000, z: 'easy', label: 'Very easy' }, { n: 3, t: 20, z: 'rep', r: 70, label: 'Relaxed strides' }] : [{ t: 900, z: 'ut2', label: 'Very easy' }, { n: 3, t: 20, z: 'race', r: 70, label: 'Relaxed bursts' }] });
+            continue;
+          }
+          const inWindow = days.map(x => [x, x + 7, x - 7]).flat().map(x => diffDays(addDays(wkStart, x), o.date)).filter(l => l >= 3 && l <= 5 && diffDays(today, addDays(o.date, -l)) >= 0);
+          const sharp = inWindow.includes(4) ? 4 : inWindow.includes(5) ? 5 : 3;
+          if (left === sharp) add(date, phaseWk, { title: 'Race sharpener', kind: 'threshold', why: 'A short touch of race pace keeps the feel. The fitness is already banked.', steps: run ? [{ d: 2000, z: 'easy', label: 'Warm up' }, { n: g.dist > 15000 ? 2 : 3, d: g.dist > 15000 ? 1500 : 800, z: 'race', r: 120, label: 'Race pace' }, { d: 1000, z: 'easy', label: 'Cool down' }] : [{ t: 720, z: 'ut2', label: 'Warm up' }, { n: 3, d: 500, z: 'race', r: 240, label: 'Race split' }, { t: 300, z: 'ut2', label: 'Cool down' }] });
+          else add(date, phaseWk, { title: run ? 'Easy run' : 'Easy row', kind: 'easy', why: 'Short and gentle, to arrive fresh.', steps: easySteps(run ? clamp(each * 0.7, 3, 7) : clamp(each * 0.7, 20, 40)) });
           continue;
         }
-        const inWindow = days.map(x => [x, x + 7, x - 7]).flat().map(x => diffDays(addDays(wkStart, x), o.date)).filter(l => l >= 3 && l <= 5 && diffDays(today, addDays(o.date, -l)) >= 0);
-        const sharp = inWindow.includes(4) ? 4 : inWindow.includes(5) ? 5 : 3;
-        if (left === sharp) add(date, phaseWk, { title: 'Race sharpener', kind: 'threshold', why: 'A short touch of race pace keeps the feel. The fitness is already banked.', steps: run ? [{ d: 2000, z: 'easy', label: 'Warm up' }, { n: g.dist > 15000 ? 2 : 3, d: g.dist > 15000 ? 1500 : 800, z: 'race', r: 120, label: 'Race pace' }, { d: 1000, z: 'easy', label: 'Cool down' }] : [{ t: 720, z: 'ut2', label: 'Warm up' }, { n: 3, d: 500, z: 'race', r: 240, label: 'Race split' }, { t: 300, z: 'ut2', label: 'Cool down' }] });
-        else add(date, phaseWk, { title: run ? 'Easy run' : 'Easy row', kind: 'easy', why: 'Short and gentle, to arrive fresh.', steps: easySteps(run ? clamp(each * 0.7, 3, 7) : clamp(each * 0.7, 20, 40)) });
-        continue;
+        const q = quality.find(x => x.d === d);
+        if (d === longDay) {
+          let steps = easySteps(L), title = run ? 'Long run' : 'Long steady row', kind = 'long';
+          let why = run ? 'Builds the endurance everything else rests on. Keep it slow enough to talk.' : 'Low-rate distance work. This makes up most of a strong 2k programme.';
+          if (paceLong) {
+            const m = roundTo(L * (o.goal === 'marathon' ? 0.38 : 0.28), 1);
+            steps = [{ d: (L - m - 1) * 1000, z: 'easy', label: 'Easy' }, { d: m * 1000, z: 'race', label: 'Race pace' }, { d: 1000, z: 'easy', label: 'Cool down' }];
+            title = 'Long run with race pace'; why = 'Race pace on tired legs. Practise your race-day fuelling too.';
+          } else if (run && L * paces.long[0] > 5400) why += ' Over 90 minutes, take on 30 to 60 g of carbohydrate an hour.';
+          add(date, phaseWk, { title, kind, why, steps });
+        } else if (q) add(date, phaseWk, q.q);
+        else if (d === crossDay) {
+          const dur = clamp(run ? each * paces.easy[0] : each * 60, 1500, 4500);
+          add(date, phaseWk, { sport: o.cross, title: 'Cross-training', kind: 'easy', dur: roundTo(dur, 300), why: run ? 'Aerobic work with no running impact.' : 'Aerobic work that rests your back and forearms.', steps: [{ t: roundTo(dur, 300), z: 'xeasy', label: 'Easy, able to chat' }] });
+        } else {
+          const amt = d === afterLong ? Math.max(minE, each * 0.8) : each;
+          add(date, phaseWk, { title: run ? (d === afterLong ? 'Recovery run' : 'Easy run') : 'UT2 steady row', kind: 'easy', why: 'Easy volume grows your aerobic base while you recover. Slower is fine.', steps: easySteps(amt) });
+        }
       }
-      const q = quality.find(x => x.d === d);
-      if (d === longDay) {
-        let steps = easySteps(L), title = run ? 'Long run' : 'Long steady row', kind = 'long';
-        let why = run ? 'Builds the endurance everything else rests on. Keep it slow enough to talk.' : 'Low-rate distance work. This makes up most of a strong 2k programme.';
-        if (paceLong) {
-          const m = roundTo(L * (o.goal === 'marathon' ? 0.38 : 0.28), 1);
-          steps = [{ d: (L - m - 1) * 1000, z: 'easy', label: 'Easy' }, { d: m * 1000, z: 'race', label: 'Race pace' }, { d: 1000, z: 'easy', label: 'Cool down' }];
-          title = 'Long run with race pace'; why = 'Race pace on tired legs. Practise your race-day fuelling too.';
-        } else if (run && L * paces.long[0] > 5400) why += ' Over 90 minutes, take on 30 to 60 g of carbohydrate an hour.';
-        add(date, phaseWk, { title, kind, why, steps });
-      } else if (q) add(date, phaseWk, q.q);
-      else if (d === crossDay) {
-        const dur = clamp(run ? each * paces.easy[0] : each * 60, 1500, 4500);
-        add(date, phaseWk, { sport: o.cross, title: 'Cross-training', kind: 'easy', dur: roundTo(dur, 300), why: run ? 'Aerobic work with no running impact.' : 'Aerobic work that rests your back and forearms.', steps: [{ t: roundTo(dur, 300), z: 'xeasy', label: 'Easy, able to chat' }] });
-      } else {
-        const amt = d === afterLong ? Math.max(minE, each * 0.8) : each;
-        add(date, phaseWk, { title: run ? (d === afterLong ? 'Recovery run' : 'Easy run') : 'UT2 steady row', kind: 'easy', why: 'Easy volume grows your aerobic base while you recover. Slower is fine.', steps: easySteps(amt) });
-      }
+      return { list, quality, cross: crossDay != null, easy: easyDays.length > 0, km: run ? list.reduce((t, [, , s]) => t + (s.sport ? 0 : sizeRun(s.steps, paces).dist / 1000), 0) : 0 };
+    };
+    const asIs = { trim: [], plain: [], ease: 0 }, base = compose('balanced', want, asIs, true);
+    let week = base;
+    if (style !== 'balanced' && !taper) {
+      // Polarised on few days: one hard day, and a race-pace long run is that day
+      const w = style === 'polarised' && nDays < 5 ? (paceLong ? null : Math.min(want, 1)) : want;
+      week = run ? fitVolume(fix => compose(style, w, fix, base.cross), base.km, asIs) : compose(style, w, asIs, base.cross);
     }
+    for (const x of week.list) add(...x);
     if (!taper) longs.push(L);
     if (addDays(wkStart, 6) >= today) weeks.push({ n: i + 1, start: wkStart, phase, cut });
   }
@@ -471,7 +539,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, longestRecent, GOALS, goalCheck, racePaceFor, pickHardDays, buildPlan, matchPlan, advice };
+const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, longestRecent, GOALS, goalCheck, racePaceFor, pickHardDays, styleOf, buildPlan, matchPlan, advice };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
