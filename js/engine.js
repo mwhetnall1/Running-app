@@ -683,7 +683,7 @@ function advice(o) {
   const recent = acts.filter(a => a.date > addDays(today, -14) && a.date <= today);
   if (plan) {
     const m = o.m || matchPlan(plan.sessions, acts), g = GOALS[plan.goal];
-    const due = plan.sessions.filter(s => s.date < today && s.date >= addDays(today, -14) && s.date >= (plan.created || '') && !s.race && !off(s.date));   // a rebuilt plan starts with a clean slate
+    const due = plan.sessions.filter(s => s.date < today && s.date >= addDays(today, -14) && s.date >= (plan.created || '') && !s.race && !s.skip && !off(s.date));   // a rebuilt plan starts with a clean slate
     const done = due.filter(s => m[s.id]);
     if (due.length >= 4 && done.length / due.length < 0.6) notes.push({ level: 'warn', rebuild: true, text: `You completed ${done.length} of ${due.length} planned sessions in the last two weeks. Rebuild the plan from your real training rather than cramming the missed ones.` });
     const easy = due.filter(s => s.kind === 'easy' || s.kind === 'long').map(s => m[s.id]).filter(a => a && a.rpe);

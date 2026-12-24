@@ -90,6 +90,8 @@ const session = s => first(
   [() => Array.isArray(s.steps) && s.steps.length > 0 && s.steps.every(step), 'has a wrong or missing step'],
   [() => !s.test || s.steps.some(x => x.z === 'max' && x.d > 0), 'is a test without a distance'],
   [() => !s.race || s.dist > 0, 'is a race without a distance'],
+  [() => none(s.from) || day(s.from), 'was moved from a wrong date'],
+  [() => none(s.goal) || has(E.GOALS, s.goal), 'belongs to a goal Tuned does not know'],
   [() => flag(s.skip) && flag(s.race) && flag(s.test), 'has a wrong setting']);
 function plan(p) {
   const why = first(
@@ -103,7 +105,7 @@ function plan(p) {
     [() => none(p.vol) || num(p.vol) && p.vol >= 0, 'its weekly amount is wrong'],
     [() => none(p.created) || day(p.created), 'the date it was made is wrong'],
     [() => text(p.style), 'its style is wrong'],
-    [() => Array.isArray(p.weeks) && p.weeks.length > 0 && p.weeks.every(w => obj(w) && num(w.n) && day(w.start) && PHASES.includes(w.phase) && flag(w.cut)), 'its weeks are missing or wrong'],
+    [() => Array.isArray(p.weeks) && p.weeks.length > 0 && p.weeks.every(w => obj(w) && num(w.n) && day(w.start) && PHASES.includes(w.phase) && flag(w.cut) && (none(w.goal) || has(E.GOALS, w.goal))), 'its weeks are missing or wrong'],
     [() => Array.isArray(p.sessions) && p.sessions.length > 0, 'its sessions are missing']);
   if (why) return why;
   for (let i = 0; i < p.sessions.length; i++) { const s = session(p.sessions[i]); if (s) return `session ${i + 1} of ${p.sessions.length} ${s}`; }
