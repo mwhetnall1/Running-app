@@ -17,12 +17,13 @@ const twoDay = o => o.days.length === 2;
 const starter = o => o.vol < (E.GOALS[o.goal].sport === 'run' ? 12 : 60);
 /* Ids differ in every plan by design, so compare with the numbering used when the fingerprint below was taken. */
 const plain = p => JSON.stringify({ ...p, sessions: p.sessions.map((s, i) => ({ ...s, id: s.race ? `race-${s.date}` : `${s.date}-${i}` })) });
-/* Runners and rowers with enough behind them that no session was ever beyond the safe limit, and whose first long day is still to come. */
-const settled = o => { const level = o.vol / E.GOALS[o.goal].cap; return !twoDay(o) && (level === 1 || level === 0.5 && o.days.length <= 4) && E.diffDays(o.today, o.date) < 19 * 7 && E.addDays(E.monday(o.today), o.longDay) >= o.today; };
+/* Runners and rowers with enough behind them that no session was ever beyond the safe limit, and whose first long day is still to come.
+   Marathon plans are left out: they now vary the longest run on purpose. */
+const settled = o => { if (o.goal === 'marathon') return false; const level = o.vol / E.GOALS[o.goal].cap; return !twoDay(o) && (level === 1 || level === 0.5 && o.days.length <= 4) && E.diffDays(o.today, o.date) < 19 * 7 && E.addDays(E.monday(o.today), o.longDay) >= o.today; };
 test('established plans are unchanged: same output as the engine before styles and the beginner fixes', () => {
   const h = crypto.createHash('sha256'); let n = 0;
   for (const o of cases) { const p = plain(E.buildPlan(o)); if (settled(o)) { h.update(p); n++; } for (const style of ['balanced', 'nonsense', 'constructor', null]) assert.equal(plain(E.buildPlan({ ...o, style })), p); }
-  assert.equal(n, 372); assert.equal(h.digest('hex'), 'b4235a5a22655681d899c05193e888f7fd40e0969156654211b0ee91d3753f0d');
+  assert.equal(n, 312); assert.equal(h.digest('hex'), 'b3fa1ad4efec9c2a4ca7730af1f20117cf27719159832ecc018a515bdcbb7d12');
 });
 test('every session has a length, and hard and long days are never back to back', () => each((p, base, o, st, id) => {
   for (const s of p.sessions) assert.ok(s.race || (s.dur > 0 && s.steps.length && s.steps.every(x => (x.d || x.t) > 0 && (!x.n || x.n >= 2))), id + s.title);

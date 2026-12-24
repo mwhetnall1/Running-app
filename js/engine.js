@@ -74,6 +74,7 @@ const HR_BANDS = {
   easy: [0.58, 0.72, 0.65, 0.78], steady: [0.72, 0.82, 0.78, 0.86], threshold: [0.82, 0.90, 0.86, 0.92], hard: [0.90, 1, 0.92, 1]
 };
 function hrRange(p, band) {
+  const own = p.zones && p.zones.hr && p.zones.hr[band]; if (own) return own;   // the person's own zones come first
   const mx = maxHr(p), b = HR_BANDS[band];
   if (!mx || !b) return null;
   if (p.restHr) return [0, 1].map(i => Math.round(p.restHr + b[i] * (mx - p.restHr)));
@@ -413,6 +414,10 @@ function rowQuality(kind, V, prog, goalPaceZone) {
     case 'race2k': return { title: '500 m race-pace intervals', kind: 'hard', why: 'Locks in your target split and stroke rate.', steps: wrap([{ n: V < 150 ? 5 : prog > 0.5 ? 8 : 6, d: 500, z: goalPaceZone, r: 150, label: 'Race split' }]) };
     case 'race5k': return { title: '5k-pace intervals', kind: 'threshold', why: 'Rehearses race split in manageable blocks.', steps: wrap([{ n: V < 150 ? 3 : 4, d: 1500, z: goalPaceZone, r: 180, label: 'Race split' }]) };
     case 'an': return { title: 'One-minute sprints', kind: 'hard', why: 'Develops the anaerobic power behind your start and final 300 m.', steps: wrap([{ n: V < 150 ? 6 : 8, t: 60, z: 'an', r: 120, label: 'Powerful, clean strokes' }]) };
+    // offered as swaps only
+    case 'atShort': return { title: 'Short threshold pieces', kind: 'threshold', why: 'The same effort in smaller blocks, so your technique holds together.', steps: wrap([{ n: V < 150 ? 4 : 6, t: 300, z: 'at', r: 90, label: 'Comfortably hard' }]) };
+    case 'trShort': return { title: '750 m intervals', kind: 'hard', why: 'Slightly shorter than 1000s, with less rest, for the same aerobic stress.', steps: wrap([{ n: V < 150 ? 4 : 6, d: 750, z: 'tr', r: 180, label: 'Hard, hold your split' }]) };
+    case 'ut1Long': return { title: 'Long UT1 pieces', kind: 'steady', why: 'Fewer, longer blocks of firm work at a low rate.', steps: wrap([{ n: 2, t: V < 150 ? 900 : 1200, z: 'ut1', r: 120, label: 'Firm, controlled' }]) };
     case 'test': return { title: '2k test', kind: 'hard', test: true, why: 'Log it as a test and every split in your plan updates.', steps: wrap([{ d: 2000, z: 'max', label: 'All-out, even splits' }]) };
   }
 }
@@ -507,7 +512,8 @@ function distinctIds(plan) {
 const longCap = (g, paces) => paces ? Math.min(g.long, g.longMin * 60 / paces.long[0]) : g.long;
 
 /* ---------- plan ----------
-   o: {goal, date, days:[0-6], longDay, vol, longest, fit, cross (sport or ''), today, style ('balanced' if missing)} */
+   o: {goal, date, days:[0-6], longDay, vol, longest, fit, cross (sport or ''), today, style ('balanced' if missing),
+   and for experienced athletes, each optional: peakVol and maxLong (their own ceilings), doubles (days with a second, easy session)} */
 function buildPlan(o) {
   const g = GOALS[o.goal], run = g.sport === 'run', today = o.today, style = styleOf(o.style);
   const total = diffDays(today, o.date);
@@ -525,17 +531,19 @@ function buildPlan(o) {
   // Volume: grow about 7% a week (10% while small) from where you are, never forced past the cap for your training days.
   const floor = run ? 3 * nDays : 25 * nDays;
   const v0 = Math.max(o.vol || 0, floor);
-  const cap = Math.max(v0, Math.min(g.cap, g.perDay * nDays));
+  const cap = Math.max(v0, o.peakVol || Math.min(g.cap, g.perDay * nDays));
+  // Someone already past what this goal usually needs keeps their volume: easy days, and the long one, may then run longer
+  const strong = (o.vol || 0) > g.cap || !!o.peakVol || !!o.maxLong || !!(o.doubles && o.doubles.length), doubles = (o.doubles || []).filter(d => days.includes(d) && d !== longDay);
   const weeksOut = i => Math.max(0, Math.ceil(diffDays(addDays(start, i * 7 + 6), o.date) / 7));
   const nTaper = g.taper.length, nTrain = Array.from({ length: nWeeks }, (_, i) => i).filter(i => weeksOut(i) > nTaper).length;
   const grow = GROW[g.sport], fresh = Math.max(o.longest || 0, (o.vol || 0) / nDays) < grow.min;   // fresh: has not yet done the shortest long session
   let recent = Math.max(o.longest || v0 / nDays, grow.min), started = false;
   const longs = [recent, recent, recent, recent];
-  const maxLong = longCap(g, paces);
+  const maxLong = o.maxLong || (strong ? Math.max(longCap(g, paces), Math.min(o.longest || 0, v0 * 0.25)) : longCap(g, paces));
   const share = nDays <= 3 ? 0.55 : o.goal === 'marathon' ? 0.42 : 0.35;
 
   const sessions = [], weeks = [], key = planKey();
-  let level = v0, sinceCut = 0, cuts = 0, peak = v0, turns = 0;
+  let level = v0, sinceCut = 0, cuts = 0, peak = v0, turns = 0, tops = 0;
   const add = (date, wk, s) => {
     const size = s.sport && s.sport !== g.sport ? { dur: s.dur } : run ? sizeRun(s.steps, paces) : sizeRow(s.steps);
     sessions.push({ id: `${key}-${sessions.length}`, date, wk, sport: g.sport, ...s, ...size });
@@ -563,6 +571,8 @@ function buildPlan(o) {
     // The share of weekly volume holds the long session back only once it is past the short stage
     let L = Math.min(maxLong, limit, Math.max(V * share, V / nDays * 1.15, Math.min(limit, grow.short)));
     if (cut) L = Math.min(L, recent * 0.8);
+    // Marathon: once the longest run is reached, vary it instead of repeating it. The last full week before the taper stays long
+    else if (o.goal === 'marathon' && !taper && L >= maxLong * 0.97) { if (out > nTaper + 1) L *= [1, 0.75, 0.88][tops % 3]; tops++; }
     if (taper) L = Math.min(L, recent * (out === 2 ? 0.7 : 0.5));
     L = Math.max(grow.min, run ? Math.floor(L * 2 + 1e-6) / 2 : Math.floor(L / 5 + 1e-6) * 5);
 
@@ -597,9 +607,15 @@ function buildPlan(o) {
       const used = L + quality.reduce((s, x) => s + (run ? sizeRun(x.q.steps, paces).dist / 1000 : sizeRow(x.q.steps).dur / 60), 0);
       const easyDays = days.filter(d => d !== longDay && !hard.includes(d));
       const minE = run ? 3 : 25;
-      const maxE = Math.max(minE, Math.min(L * 0.8, run ? 16 : 75));
-      const each = easyDays.length ? clamp(clamp((V - used) / easyDays.length, minE, maxE) + fix.ease, minE, maxE) : 0;
-      const afterLong = (longDay + 1) % 7;
+      const afterLong = (longDay + 1) % 7, maxE = Math.max(minE, strong ? Math.min(Math.max(L, recent) * 0.9, run ? 20 : 90) : Math.min(L * 0.8, run ? 16 : 75));
+      const second = doubles.length && !taper ? clamp(Math.round(V * 0.07 / (run ? 0.5 : 5)) * (run ? 0.5 : 5), run ? 4 : 25, run ? 10 : 45) : 0, seconds = second * doubles.length;
+      const weight = strong ? easyDays.reduce((t, d) => t + (d === afterLong ? 0.8 : 1), 0) : easyDays.length;   // the day after the long session is shorter
+      const each = easyDays.length ? clamp(clamp((V - used - seconds) / weight, minE, maxE) + fix.ease, minE, maxE) : 0;
+      // What easy days cannot hold goes into longer warm-ups and cool-downs, up to 3 km (or 10 minutes) a hard session
+      if (strong && !taper) {
+        const by = run ? 500 : 60, key = run ? 'd' : 't'; let left = (V - used - seconds - each * weight) * (run ? 1000 : 60);
+        for (let i = 0; i < (run ? 3 : 5); i++) for (const x of quality) for (const st of [x.q.steps[0], x.q.steps[x.q.steps.length - 1]]) if (left >= by && st[key]) { st[key] += by; left -= by; }
+      }
       // Cross-training replaces the easy day furthest from the long session
       const crossDay = crossOk && o.cross && easyDays.length > 1 && !taper ? easyDays.find(d => d !== afterLong) : null;
 
@@ -636,6 +652,7 @@ function buildPlan(o) {
           const amt = d === afterLong ? Math.max(minE, each * 0.8) : each;
           add(date, phaseWk, { title: run ? (d === afterLong ? 'Recovery run' : 'Easy run') : 'UT2 steady row', kind: 'easy', why: 'Easy volume grows your aerobic base while you recover. Slower is fine.', steps: easySteps(amt) });
         }
+        if (second && doubles.includes(d)) add(date, phaseWk, { title: run ? 'Second easy run' : 'Second easy row', kind: 'easy', second: true, why: 'Splits the day\u2019s easy work in two. Leave at least four hours between sessions, and drop this one first if you are tired.', steps: easySteps(second) });
       }
       return { list, quality, cross: crossDay != null, easy: easyDays.length > 0, km: run ? list.reduce((t, [, , s]) => t + (s.sport ? 0 : sizeRun(s.steps, paces).dist / 1000), 0) : 0 };
     };
@@ -701,7 +718,7 @@ function removeTune(plan, id, today) {
   const back = plan.sessions.filter(s => s !== t).map(s => { if (!s.orig || s.orig.by !== id) return s; const { by, ...was } = s.orig, { orig, ...now } = s; return { ...now, ...was }; });
   return { ...plan, sessions: [...back, ...(t.off || []).filter(s => s.date >= today)].sort(byDate) };
 }
-const byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.strength ? 1 : 0) - (b.strength ? 1 : 0);
+const extra = s => s.strength ? 2 : s.second ? 1 : 0, byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : extra(a) - extra(b);
 
 /* ---------- strength ----------
    One or two short optional sessions a week, on days the person trains, never the day before a hard, long or race day, never in the last week
@@ -744,6 +761,23 @@ function repStats(r) {
   const drift = v.length > 2 ? (v[v.length - 1] - v[0]) / avg : 0;
   return { n: v.length, avg, fast, slow, even: v.length < 2 ? '' : sd <= 0.012 ? 'Very even' : sd <= 0.03 ? 'Fairly even' : 'Uneven', trend: drift > 0.02 ? 'You slowed towards the end, so start the next one a little easier.' : drift < -0.02 ? 'You got faster as you went, a sign of good control.' : '',
     against: !r.target ? null : avg < r.target[0] * 0.99 ? { by: r.target[0] - avg, word: 'faster' } : avg > r.target[1] * 1.01 ? { by: avg - r.target[1], word: 'slower' } : { by: 0, word: 'on' } };
+}
+
+/* ---------- changing one session ---------- */
+/* What a set of steps amounts to, from its hardest part. */
+const KIND_OF = { interval: 'hard', rep: 'hard', hill: 'hard', max: 'hard', tr: 'hard', an: 'hard', threshold: 'threshold', subthreshold: 'threshold', at: 'threshold', steady: 'steady', ut1: 'steady' };
+const RACE_KIND = { run5k: 'hard', run10k: 'threshold', half: 'threshold', marathon: 'steady', row2k: 'hard', row5k: 'threshold' };
+function kindOf(steps, goal, long) {
+  const k = steps.map(x => x.z === 'race' ? RACE_KIND[goal] : KIND_OF[x.z]).filter(Boolean);
+  return ['hard', 'threshold', 'steady'].find(x => k.includes(x)) || (long ? 'long' : 'easy');
+}
+const sizeSteps = (sport, steps, fit, vol) => sport === 'run' ? sizeRun(steps, runPaces(fit || 32, vol || 0)) : sizeRow(steps);
+/* Other sessions of the same type and about the same size. o: {goal, vol, fit, longest} */
+function swaps(s, o) {
+  const run = s.sport === 'run', paces = run ? runPaces(o.fit || 32, o.vol) : null, kinds = run ? ['hills', 'tempo', 'subLong', 'subShort', 'vo2', 'reps', 'race5k', 'race10k', 'raceHalf', 'raceMar'] : ['ut1', 'ut1Long', 'at', 'atShort', 'tr', 'trShort', 'race2k', 'race5k', 'an'];
+  const own = { run5k: 'race5k', run10k: 'race10k', half: 'raceHalf', marathon: 'raceMar', row2k: 'race2k', row5k: 'race5k' }[o.goal], V = Math.max(o.vol, run ? 12 : 60);
+  return kinds.filter(k => !k.startsWith('race') || k === own).map(k => fitSession(run ? runQuality(k, V, paces, 'race', 0.5) : rowQuality(k, V, 0.5, 'race'), Math.max(nextLongest(o.longest, s.sport), run ? s.dist / 1000 : s.dur / 60), paces))
+    .filter(q => q.kind === s.kind && q.title !== s.title).map(q => ({ ...q, ...sizeSteps(s.sport, q.steps, o.fit, o.vol) }));
 }
 
 /* ---------- weekly check-in ----------
@@ -890,7 +924,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
+const api = { kindOf, sizeSteps, swaps, TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

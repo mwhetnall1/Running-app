@@ -72,13 +72,16 @@ const health = r => first(
   [() => none(r.checks) || Array.isArray(r.checks) && r.checks.every(c => obj(c) && day(c.date) && maybe(c.during, 0, 10) && maybe(c.morning, 0, 10) && flag(c.worse) && flag(c.flag)), 'one of its check-ins is wrong']);
 
 const result = b => none(b) || obj(b) && num(b.dist) && b.dist > 0 && num(b.dur) && b.dur > 0 && (none(b.date) || day(b.date));
+const span = (z, lo, hi) => none(z) || obj(z) && Object.values(z).every(r => Array.isArray(r) && r.length === 2 && r.every(v => within(v, lo, hi)));
 const profile = p => first(
   [() => obj(p), 'it is not a profile'],
   [() => none(p.units) || p.units === 'km' || p.units === 'mi', 'its units are not km or miles'],
   [() => maybe(p.age, 10, 100), 'its age is not between 10 and 100'],
   [() => maybe(p.maxHr, 120, 230), 'its maximum heart rate is not between 120 and 230'],
   [() => maybe(p.restHr, 20, 119), 'its resting heart rate is not a sensible number'],
-  [() => none(p.bench) || obj(p.bench) && result(p.bench.run) && result(p.bench.row), 'one of its recent results is wrong']);
+  [() => none(p.bench) || obj(p.bench) && result(p.bench.run) && result(p.bench.row), 'one of its recent results is wrong'],
+  [() => none(p.zones) || obj(p.zones) && span(p.zones.run, 60, 1500) && span(p.zones.row, 50, 400) && span(p.zones.hr, 40, 230), 'one of its own zones is wrong'],
+  [() => none(p.library) || Array.isArray(p.library) && p.library.length <= 60 && p.library.every(x => obj(x) && typeof x.id === 'string' && typeof x.title === 'string' && !!x.title && (x.sport === 'run' || x.sport === 'row') && Array.isArray(x.steps) && x.steps.length > 0 && x.steps.every(step)), 'one of its saved sessions is wrong']);
 
 const step = x => obj(x) && ZONES.includes(x.z) && typeof x.label === 'string' && (num(x.d) && x.d > 0 || num(x.t) && x.t > 0) && maybe(x.d, 0, FAR) && maybe(x.t, 0, LONGEST) && (none(x.n) || whole(x.n, 1, 100)) && maybe(x.r, 0, 7200);
 const session = s => first(
@@ -94,7 +97,7 @@ const session = s => first(
   [() => !s.race || s.dist > 0, 'is a race without a distance'],
   [() => none(s.from) || day(s.from), 'was moved from a wrong date'],
   [() => none(s.goal) || has(E.GOALS, s.goal), 'belongs to a goal Tuned does not know'],
-  [() => flag(s.tune) && flag(s.strength), 'has a wrong kind'],
+  [() => flag(s.tune) && flag(s.strength) && flag(s.second) && flag(s.edited), 'has a wrong kind'],
   [() => !s.tune || s.dist > 0, 'is a race without a distance'],
   [() => none(s.orig) || obj(s.orig) && typeof s.orig.title === 'string' && KINDS.includes(s.orig.kind) && num(s.orig.dur) && maybe(s.orig.dist, 0, FAR) && Array.isArray(s.orig.steps) && s.orig.steps.length > 0 && s.orig.steps.every(step), 'has a wrong record of what it was'],
   [() => none(s.off) || Array.isArray(s.off) && s.off.every(x => obj(x) && !x.off && !session(x)), 'has a wrong record of what it replaced'],
@@ -112,6 +115,7 @@ function plan(p) {
     [() => none(p.vol) || num(p.vol) && p.vol >= 0, 'its weekly amount is wrong'],
     [() => none(p.created) || day(p.created), 'the date it was made is wrong'],
     [() => text(p.style), 'its style is wrong'],
+    [() => maybe(p.peakVol, 1, 3000) && maybe(p.maxLong, 1, 600) && (none(p.doubles) || Array.isArray(p.doubles) && p.doubles.every(d => whole(d, 0, 6))), 'one of its advanced settings is wrong'],
     [() => none(p.strength) || whole(p.strength, 0, 2), 'its strength setting is wrong'],
     [() => none(p.checkins) || Array.isArray(p.checkins) && p.checkins.every(c => obj(c) && day(c.week) && ['sleep', 'sore', 'mood'].every(k => whole(c[k], 0, 2)) && text(c.change)), 'one of its weekly check-ins is wrong'],
     [() => Array.isArray(p.weeks) && p.weeks.length > 0 && p.weeks.every(w => obj(w) && num(w.n) && day(w.start) && PHASES.includes(w.phase) && flag(w.cut) && (none(w.goal) || has(E.GOALS, w.goal))), 'its weeks are missing or wrong'],
