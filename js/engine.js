@@ -228,20 +228,29 @@ function outlook(o) {
   return {
     fit, week, predict,
     paces: fit.run && runPaces(fit.run.value, week.km), splits: fit.row && rowSplits(fit.row.value),
-    /* Rehearse goal pace only when it is within reach; otherwise rehearse just beyond current race pace. */
+    /* Rehearse goal pace only when it is within reach; otherwise rehearse just beyond current race pace. With no result to judge
+       the goal by there is no race pace at all, and those sessions go by effort. */
     racePace(goalKey, target) {
       const g = GOALS[goalKey], run = g.sport === 'run', now = predict(g.sport, g.dist), goal = target ? target / g.dist * (run ? 1000 : 500) : null;
-      return !now ? goal : goal ? Math.max(goal, now.pace * (run ? 0.96 : 0.97)) : now.pace;
+      return !now ? null : goal ? Math.max(goal, now.pace * (run ? 0.96 : 0.97)) : now.pace;
     }
   };
 }
 
 /* ---------- goal check ---------- */
-/* Improvement a week that counts as realistic, and as ambitious: share of race time for running, of power for rowing.
+/* Improvement that counts as realistic, and as ambitious: share of race time for running, of power for rowing. RATE is the gain in the
+   first week. Gains then level off: gainWeeks() is how many such weeks a block of training is worth, never more than TAU however long.
+   That runners gain less as they get fitter is well known; the rates and the 16-week constant are our own judgement.
    An unlikely target comes with the fastest times inside each limit, rounded so that they stay inside it. */
+const TAU = 16, gainWeeks = w => TAU * (1 - Math.exp(-Math.max(w, 1) / TAU));
+/* What the check assumes, in words. */
+function gainNote(goalKey, weeks) {
+  const sport = GOALS[goalKey].sport, [a, b] = RATE[sport].map(r => (r * gainWeeks(weeks) * 100).toFixed(1).replace('.0', '')), w = Math.max(1, weeks);
+  return `Tuned assumes gains slow down over time: in ${w} ${w === 1 ? 'week' : 'weeks'}, about ${a}% ${sport === 'run' ? 'faster' : 'more power'} counts as realistic and ${b}% as ambitious. That is a judgement, not a measured limit, and newer athletes can gain more.`;
+}
 const RATE = { run: [0.0035, 0.007], row: [0.007, 0.014] };
 function reachable(goalKey, look, weeks) {
-  const g = GOALS[goalKey], w = Math.max(weeks, 1), now = look.predict(g.sport, g.dist).now;
+  const g = GOALS[goalKey], w = gainWeeks(weeks), now = look.predict(g.sport, g.dist).now;
   const [realistic, ambitious] = RATE[g.sport].map(r => {
     if (g.sport === 'run') return Math.ceil(now * (1 - r * w) / 5) * 5;
     return Math.ceil(wattsToSplit(splitToWatts(now / g.dist * 500) * (1 + r * w)) * g.dist / 500 * 10) / 10;
@@ -260,10 +269,11 @@ function setupNotes(goalKey, weeks, vol) {
    card, so a target inside today's range is never called unlikely, and an estimate that is only a minimum never rules one out. */
 function goalCheck(goalKey, target, look, weeks) {
   const g = GOALS[goalKey], run = g.sport === 'run', est = look.predict(g.sport, g.dist);
-  if (!est || !target) return null;
+  if (!target) return null;
+  if (!est) return { level: 'warn', unproven: true, text: 'This target cannot be checked yet, because there is no recent race or time trial to compare it with. Until you log one, race-pace sessions go by effort instead of this time.' };
   const gap = est.now - target, share = gap / est.now;
   if (share <= (run ? 0.002 : 0.0015)) return { level: 'ok', text: `Your recent results already point to this time.${share < -0.005 ? ' You could aim higher.' : ''}` };
-  const watts = t => splitToWatts(t / g.dist * 500), need = run ? share : watts(target) / watts(est.now) - 1, rate = need / Math.max(weeks, 1);
+  const watts = t => splitToWatts(t / g.dist * 500), need = run ? share : watts(target) / watts(est.now) - 1, rate = need / gainWeeks(weeks);
   const s = Math.round(gap), by = gap < 60 ? (run ? s : gap.toFixed(1)) + ' s' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`;
   const size = `${by} faster than your middle estimate${run ? ` (${(need * 100).toFixed(1)}%)` : `, or ${(need * 100).toFixed(0)}% more power (${Math.round(watts(est.now))} to ${Math.round(watts(target))} W)`}, with ${weeks < 1 ? 'less than a week' : weeks === 1 ? '1 week' : weeks + ' weeks'} to go.`;
   const inside = target >= est.lo, where = inside ? 'It is inside your likely range today.' : 'It is faster than your likely range today.';
@@ -708,7 +718,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
+const api = { addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

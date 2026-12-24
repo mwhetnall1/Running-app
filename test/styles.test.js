@@ -67,7 +67,7 @@ test('injuries, illness and conditions ease every style', () => {
     for (const what of Object.keys(H.AREAS)) for (const pain of [2, 5, 8]) for (const nature of ['soft', 'bone']) {
       const rec = [inj(what, pain, nature)];
       H.adaptPlan(raw, rec, T).forEach((s, i) => {
-        if (s.date > E.addDays(T, 6)) return assert.equal(s, raw[i]);
+        if (s.date > E.addDays(T, 6)) return s.hold ? assert.equal(nature, 'bone') : assert.equal(s, raw[i]);
         const { lv } = H.levels(rec, T, s.date); if (s.rest) return;
         assert.ok(lv[s.sport] < 2 && s.dur > 0 && s.steps.length);
         if (lv[s.sport] === 1) { assert.equal(s.kind, 'easy'); assert.ok(s.dur <= raw[i].dur, `${goal} ${style} ${s.title}`); assert.ok(s.steps.every(x => ['easy', 'ut2', 'xeasy'].includes(x.z))); }

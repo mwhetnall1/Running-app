@@ -66,7 +66,7 @@ const health = r => first(
   [() => day(r.start), 'its start date is missing or wrong'],
   [() => none(r.end) || day(r.end) && r.end >= r.start, 'its end date is wrong'],
   [() => none(r.nature) || has(H.NATURES, r.nature), 'its injury type is not one Tuned knows'],
-  [() => text(r.name) && text(r.side) && text(r.notes) && flag(r.cleared) && flag(r.closed), 'its details are not in the right form'],
+  [() => text(r.name) && text(r.side) && text(r.notes) && flag(r.cleared) && flag(r.closed) && (none(r.clearedOn) || day(r.clearedOn)), 'its details are not in the right form'],
   [() => none(r.checks) || Array.isArray(r.checks) && r.checks.every(c => obj(c) && day(c.date) && maybe(c.during, 0, 10) && maybe(c.morning, 0, 10) && flag(c.worse) && flag(c.flag)), 'one of its check-ins is wrong']);
 
 const result = b => none(b) || obj(b) && num(b.dist) && b.dist > 0 && num(b.dur) && b.dur > 0 && (none(b.date) || day(b.date));

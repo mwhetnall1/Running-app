@@ -100,8 +100,10 @@ node --test test/*.test.js
 | Heart-rate zones | Share of heart-rate reserve, or of maximum if resting rate is unknown |
 | Training load | Banister TRIMP from average heart rate, otherwise session RPE x minutes; scaled so an hour at threshold is 100 |
 | Injury traffic light | Worst pain 0-3 train, 4-5 easy and shorter, 6+ stop; worse next day moves up a level. Follows the pain-monitoring approach in [Silbernagel et al. 2007](https://consensus.app/papers/details/w:4da49c5f-c08e-489d-abe1-d3dd02e57aac/?utm_source=claude_desktop), a small trial in Achilles tendinopathy. Published cut-offs vary, so the exact bands are **convention** |
-| Suspected stress fracture | Stops loading until a clinician clears it, then any pain stops it again |
+| Suspected stress fracture | Holds every session in the sports it affects, for the whole plan and the calendar, until a clinician clears it. Then any pain stops it again |
 | Illness | The "neck check": **convention** |
+| Coming back from injury | Short and easy, then normal easy, then hard. The order follows return-to-running reviews ([George et al. 2024](https://consensus.app/papers/details/w:44bd7be3-06ed-4f61-9c35-9a72f6911c0e/?utm_source=claude_desktop), tibial bone stress, mostly expert opinion). The length of each step, a quarter then half of the time affected, is a **judgement** |
+| How fast someone can improve | Gains level off over a block, with a 16-week constant. The shape is well known; the rates and the constant are a **judgement** |
 | Training styles | Session menus are **coaching convention**. Sub-threshold pace is 82-86% of VDOT. Running weeks are kept within 2 km of Balanced; 4-day Polarised plans starting from very low mileage can be lighter |
 | Weekly growth, lighter fourth week, goal realism, taper size | **Coaching convention** |
 

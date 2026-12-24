@@ -156,7 +156,7 @@ test('a beginner\'s first hard session is no longer than their long run', () => 
 test('an unlikely target offers a realistic and an ambitious time that hold up when used', () => {
   const day = '2026-06-01', look = (sport, dist, dur) => E.outlook({ acts: [{ sport, date: day, dist, dur, type: 'race' }], today: day, entered: 30 });
   const row = E.goalCheck('row2k', 450, look('row', 2000, 520), 11);
-  assert.equal(row.level, 'bad'); near(row.options.realistic, 507.3, 0.2); near(row.options.ambitious, 495.8, 0.2);
+  assert.equal(row.level, 'bad'); near(row.options.realistic, 510.7, 0.2); near(row.options.ambitious, 501.9, 0.4);
   for (const goal of Object.keys(E.GOALS)) for (const weeks of [1, 3, 11, 18]) for (const l of E.GOALS[goal].sport === 'run' ? [look('run', 5000, 1920), look('run', 5000, 1197)] : [look('row', 2000, 520), look('row', 2000, 400)]) {
     const last = t => E.goalCheck(goal, t, l, weeks), o = last(E.GOALS[goal].dist * 0.13).options;
     assert.match(last(o.realistic).text, /^Realistic|already/); assert.match(last(o.ambitious).text, /^Ambitious|^Realistic/); assert.ok(o.ambitious <= o.realistic);
@@ -167,4 +167,14 @@ test('only plans stuck on a flat, short long session are offered a rebuild', () 
   const p = { goal: 'run10k', ...E.buildPlan(plan()) }, flat = { ...p, sessions: p.sessions.map(s => s.kind === 'long' ? { ...s, dist: 3000 } : s) };
   assert.equal(E.stuckLong(flat, T), 3); assert.equal(E.stuckLong(flat, p.sessions[p.sessions.length - 1].date), 0);
   for (const goal of Object.keys(E.GOALS)) for (const k of [0, 1, 4]) { const run = E.GOALS[goal].sport === 'run', q = { goal, ...E.buildPlan(plan({ goal, vol: k * (run ? 10 : 60), longest: k * (run ? 4 : 20) })) }; for (let i = 0; i < 60; i += 7) assert.equal(E.stuckLong(q, E.addDays(T, i)), 0, `${goal} ${k} ${i}`); }
+});
+test('gains level off: 25:00 to 18:20 is unlikely however long the plan, and more weeks never make a target less likely', () => {
+  const day = '2026-06-01', l = E.outlook({ acts: [{ sport: 'run', date: day, dist: 5000, dur: 1500, type: 'race' }], today: day }), rank = { ok: 0, warn: 1, bad: 2 };
+  for (const w of [8, 20, 45, 52]) assert.equal(E.goalCheck('run5k', 1100, l, w).level, 'bad');
+  for (let t = 1300; t < 1500; t += 10) for (let w = 1; w < 52; w++) assert.ok(rank[E.goalCheck('run5k', t, l, w + 1).level] <= rank[E.goalCheck('run5k', t, l, w).level], `${t} ${w}`);
+  assert.match(E.gainNote('run5k', 12), /judgement/);
+});
+test('a target with no recent result is flagged, and its pace is never prescribed', () => {
+  const l = E.outlook({ acts: [], today: '2026-06-01' });
+  for (const g of Object.keys(E.GOALS)) { const c = E.goalCheck(g, E.GOALS[g].dist * 0.18, l, 8); assert.equal(c.level, 'warn'); assert.ok(c.unproven); assert.equal(l.racePace(g, E.GOALS[g].dist * 0.18), null); }
 });
