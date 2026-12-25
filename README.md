@@ -1,6 +1,6 @@
 # Tuned
 
-A training log and plan builder for running, rowing and other cardio. It is a plain website: no build step, no accounts, no dependencies, and nothing to pay for.
+A training log and plan builder for running, rowing and other cardio. It is a plain website: no build step and nothing to pay for. Accounts are optional, and are the only part that uses a library.
 
 **Goals:** 5K, 10K, half marathon, marathon, 2k, 5k, 6k and 10k row, on the erg or on the water. Cycling, swimming and other activities can be logged and count towards fitness.
 
@@ -9,7 +9,7 @@ A training log and plan builder for running, rowing and other cardio. It is a pl
 Download the repository and open `index.html` in a browser. Nothing to install. Your data stays in that browser, so use **Log > More > Back up** now and then.
 
 To use it on a phone, host the folder on any static host (for example GitHub Pages: Settings > Pages > Deploy from a branch). It can then be added to the home screen and works offline.
-Published as a Claude artifact, it also syncs to a private database for each signed-in person.
+Published as a Claude artifact, it also syncs to a private database for each signed-in person. On your own site, people can sync with an account instead: see [Accounts](#accounts).
 
 **Training styles:** Balanced (default), Polarised and Threshold. They change which hard sessions you do. Volume growth, long sessions, lighter weeks, taper and health easing are the same in all three.
 
@@ -58,6 +58,33 @@ The second form gives the end time in place of the duration. It needs only the a
 
 Complete workouts are saved with an Undo. If a unit or detail is missing, the form opens to check first. `#add=test` checks the link without adding anything. The part after `#` stays on the phone and is never sent to the web server.
 
+## Accounts
+
+Optional sign-in with email and password, so the profile, plan, activities and health log are the same on every device. Off until `js/config.js` names a Firebase project. Firebase's free plan needs no payment card.
+
+### Turn them on
+
+1. At [console.firebase.google.com](https://console.firebase.google.com), create a project. Google Analytics is not needed.
+2. **Authentication > Get started > Email/Password > Enable**. Leave "Email link" off.
+3. **Firestore Database > Create database**. Choose the region nearest your users: it cannot be changed later. Start in **production mode**.
+4. **Firestore Database > Rules**: replace everything with the contents of `firestore.rules`, then **Publish**. Without this step nobody can sync.
+5. **Project settings > General > Your apps > Web (`</>`)**: register an app, without Hosting. Copy `apiKey`, `authDomain`, `projectId` and `appId` into `js/config.js`, and fill in `region` and `contact` for the privacy notice.
+
+The values in `js/config.js` are public by design. The rules are what protects the data. To turn accounts off again, set `firebase` to `null`.
+
+### How it behaves
+
+| When | What happens |
+|---|---|
+| First sign-in on a browser with a log | The two are combined. The same workout under two IDs is kept once. A copy from before is kept until sign-out |
+| The same record changed on two devices | The app asks which to keep. The whole plan is one record |
+| Offline | Everything works, and changes are sent on reconnecting |
+| Another device made a change | It arrives within about 30 seconds while the app is on screen |
+| Signing out | The log is removed from that browser, after a warning if anything is unsent |
+| Deleting the account | Every record is deleted, then the sign-in |
+
+Nothing is sent before the email address is confirmed. Records are encrypted in transit and at rest but not end to end, so whoever owns the Firebase project can read them. If you open this to other people, you are responsible for their health data under privacy law.
+
 ## Tests
 
 Needs Node 20 or later; only for changing the code.
@@ -65,6 +92,14 @@ Needs Node 20 or later; only for changing the code.
 ```bash
 node --test test/*.test.js
 ```
+
+Accounts are also tested in real browsers against Firebase's local emulators, with nothing sent to Google. Needs Java 21 or later:
+
+```bash
+cd test/accounts && npm install && npx playwright install chromium && npm test
+```
+
+`npm run build` in that folder rebuilds `lib/firebase.js` from `lib/firebase-entry.mjs`.
 
 ## Files
 
@@ -74,7 +109,10 @@ node --test test/*.test.js
 | `js/health.js` | Injuries, illness and conditions, and how they ease the plan |
 | `js/checks.js` | Whether saved data, backups and entries are well formed and possible |
 | `js/importers.js` | Apple Health, Strava export, TCX and GPX |
-| `js/store.js` | Saving, and syncing when hosted as an artifact |
+| `js/store.js` | Saving, and syncing with an account or when hosted as an artifact |
+| `js/account.js`, `js/config.js` | Sign-in screens and the link to Firebase; which project to use |
+| `firestore.rules` | Who can read and write what in the database |
+| `lib/firebase.js` | Firebase's own library, loaded only when accounts are used |
 | `js/tour.js` | First-time tour on sample data, and the setup checklist |
 | `js/app.js`, `css/app.css` | Interface |
 

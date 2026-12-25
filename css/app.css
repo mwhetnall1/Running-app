@@ -199,6 +199,11 @@ td:last-child,th:last-child{padding-right:0;text-align:right}tbody th{font-weigh
 #toast.on{display:flex;min-height:52px}#toast button{background:none;border:0;color:inherit;text-decoration:underline}
 #tip{position:fixed;display:none;background:var(--ink);color:var(--bg);padding:8px 12px;border-radius:var(--rc);font-size:var(--t1);pointer-events:none;z-index:9;white-space:pre-line;max-width:240px}
 
+/* accounts */
+.acct{border-block:1px solid var(--line);margin:12px 0}.acct small{display:block;font-weight:400;color:var(--soft)}
+.clash>li{padding-block:12px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.pair button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px;text-align:left;font-weight:400;overflow-wrap:anywhere}.pair small{color:var(--soft)}.pair .pick{color:var(--act);font-weight:600;margin-top:auto;padding-top:4px}
+
 /* first-time tour: a see-through dialog over the page, with a highlight and one card */
 html.touring{scroll-behavior:auto}
 .go.two{flex-wrap:wrap}.pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}.pick button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:96px;border-color:var(--edge)}

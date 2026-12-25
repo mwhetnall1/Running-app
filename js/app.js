@@ -231,14 +231,14 @@ function welcome() {
   return `<div class="wrap home solo"><div class="stack"><section class="card now"><h1>Train for your next best</h1><p style="margin-top:8px">Pick a race and a date. You get a weekly plan with targets from your own results.</p>
     <div class="keys3" style="margin-top:20px"><div class="key"><b>5K to marathon</b><span>Running</span></div><div class="key"><b>2k and 5k</b><span>Rowing</span></div></div>
     <div class="go two"><button class="main" data-act="goal">Set a goal</button>${Tour.loaded() ? '<button data-act="tour">Take a 1-minute tour</button>' : ''}</div></section>
-    ${onlyHere()}<section class="card" style="padding-block:4px"><ul class="nav-list">${go('log', 'Log an activity')}${go('import', 'Import past workouts')}${go('example', 'Explore an example')}</ul></section></div></div>`;
+    ${onlyHere()}<section class="card" style="padding-block:4px"><ul class="nav-list">${go('log', 'Log an activity')}${go('import', 'Import past workouts')}${go('example', 'Explore an example')}${Account.on && !Account.email ? `<li><button data-act="account">Sign in to your account${icon('next', 1)}</button></li>` : ''}</ul></section></div></div>`;
 }
 /* Near the start, tell people whose log lives only in this browser. */
 function onlyHere() {
   const place = Store.place, a = F.acts;
   if (Store.isSample || !['browser', 'none'].includes(place) || a.length && E.diffDays(a[a.length - 1].date, F.t) >= 42) return '';
   if (place === 'none') return '<p class="soft about">This browser is blocking storage, so what you enter will be lost when you close the page.</p>';
-  return `<div class="soft about"><p>Your data is saved only in this browser, on this device. Clearing browser data or changing device loses it. ${a.length || F.plan ? '</p><button class="link" data-act="export">Back up</button>' : 'Once you have started, use Back up under Log, More.</p>'}</div>`;
+  return `<div class="soft about"><p>Your data is saved only in this browser, on this device. Clearing browser data or changing device loses it. ${a.length || F.plan ? '</p><button class="link" data-act="export">Back up</button>' : 'Once you have started, use Back up under Log, More.</p>'}${Account.on ? ' <button class="link" data-account="create">Sync it with a free account</button>' : ''}</div>`;
 }
 /* A week or more with nothing logged and sessions gone by: what a gentle restart would use. Null if not away, unwell, or too close to the race. */
 function away() {
@@ -559,7 +559,7 @@ function tip(text, x, y) {
 const dlg = $('#dlg');
 let openForm = null;                                                       // {name, arg}: lets an update of the page reopen a half-filled form
 function show(html, name, arg) { dlg.oninput = null; dlg.innerHTML = html; openForm = name ? { name, arg } : null; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
-dlg.addEventListener('close', () => { if (dlg.open) return; openForm = null; dlg.innerHTML = ''; if (F.t && F.t !== today()) render(); });
+dlg.addEventListener('close', () => { if (dlg.open) return; openForm = null; dlg.innerHTML = ''; if (F.t && F.t !== today()) render(); Store.sync(); });
 const val = id => { const e = $('#' + id); return e ? e.value.trim() : ''; };
 const n = id => { const v = parseFloat(val(id).replace(',', '.')); return Number.isFinite(v) ? v : 0; };
 const hmsFields = (p, sec, tenths) => { sec = sec || 0; const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = tenths ? Math.round(sec % 60 * 10) / 10 : Math.round(sec % 60); return `<div class="hms">${[['h', 'Hours', h], ['m', 'Minutes', m], ['s', 'Seconds', s]].map(([k, l, v]) => `<label><input id="${p}-${k}" inputmode="decimal" autocomplete="off" value="${sec ? v : ''}"><span>${l}</span></label>`).join('')}</div>`; };
@@ -1059,7 +1059,7 @@ function strengthForm() {
 }
 function profileForm() {
   const p = F.profile, b = (p.bench && p.bench.run) || {}, w = (p.bench && p.bench.row) || {};
-  show(`<form id="f-prof" novalidate><h2 id="dlg-title">Profile</h2><p class="soft">Heart-rate zones use these. Everything is optional.</p><div class="fields">
+  show(`<form id="f-prof" novalidate><h2 id="dlg-title">Profile</h2>${Account.on && !Store.isSample ? `<ul class="nav-list acct"><li><button type="button" data-act="account"><span><b>${Account.email ? 'Your account' : 'Use Tuned on all your devices'}</b><small>${Account.email ? `${esc(Account.email)}. ${esc(Store.status)}` : 'Sign in or create a free account'}</small></span>${icon('next', 1)}</button></li></ul>` : ''}<p class="soft">Heart-rate zones use these. Everything is optional.</p><div class="fields">
     ${field('p-units', 'Running and cycling units', `<select id="p-units">${options({ km: 'Kilometres', mi: 'Miles' }, p.units || 'km')}</select>`)}
     ${field('p-age', 'Age', `<input id="p-age" inputmode="numeric" autocomplete="off" value="${p.age || ''}">`, 'Estimates maximum heart rate')}
     ${field('p-max', 'Maximum heart rate', `<input id="p-max" inputmode="numeric" autocomplete="off" value="${p.maxHr || ''}">`, 'Better than an estimate, if you have measured it')}
@@ -1260,6 +1260,8 @@ const either = (l, w) => l.length > 1 ? `${l.slice(0, -1).join(', ')} ${w} ${l[l
 /* Only what is true of each place. See Store.place. */
 const KEPT = {
   account: 'Your health entries, like the rest of your log, are saved in a private area of this page that only your Claude account can open. Other visitors and the owner of this page cannot see them. A copy also stays in this browser, so anyone who uses this browser could see it.',
+  cloud: 'Your health entries, like the rest of your log, are saved in your Tuned account and in this browser. Other users cannot see them. Whoever runs this site could, and so could anyone who uses this browser while you are signed in.',
+  cloudwait: 'Your health entries, like the rest of your log, are saved in this browser, and the latest changes are not in your Tuned account yet. They are sent when Tuned can sync. Whoever runs this site can see what is in your account, and anyone who uses this browser could see them.',
   browser: 'Your health entries, like the rest of your log, are saved only in this browser, on this device. Other visitors and whoever runs this page cannot see them, but anyone who uses this browser could. Clearing browser data or changing device loses them, so use Back up under Log, More.',
   checking: 'Your health entries, like the rest of your log, are saved in this browser first. Tuned has not yet confirmed that it can also save them to your private area on Claude. Until it does, this browser holds the only copy, and anyone who uses it could see them.',
   none: 'This browser is blocking storage, so your entries are not saved and will be lost when you close the page.',
@@ -1394,6 +1396,30 @@ function sampleRow() {
   return docs;
 }
 
+/* What tells two versions of a record apart, for choosing between them. */
+function brief(id, x, other) {
+  if (Checks.doc(id, x)) return '<span>Damaged: cannot be shown</span>';
+  const run = v => v && `${fmtDist('run', v.dist)} in ${hms(v.dur)}`, row = v => v && `${fmtDist('row', v.dist)} in ${hms(v.dur)}`, o = other || {}, out = [];
+  const say = (name, v, w) => { if (v || w) out.push([name, v || 'none', v !== w]); };
+  if (id === 'plan') {
+    const p = { ...x }, was = new Set((o.sessions || []).map(s => JSON.stringify(s))), diff = p.sessions.filter(s => !was.has(JSON.stringify(s)));
+    say('Goal', E.GOALS[p.goal].name, o.goal && E.GOALS[o.goal].name); say('Race', date(p.date), o.date && date(o.date)); say('Target', p.target && goalTime(E.GOALS[p.goal], p.target), o.target && goalTime(E.GOALS[o.goal], o.target));
+    if (o.sessions && diff.length && diff.length < p.sessions.length / 2) diff.slice(0, 3).forEach(s => out.push([date(s.date, DM), `${s.title}${s.skip ? ', skipped' : ''}`, true]));
+    if (diff.length > 3 && diff.length < p.sessions.length / 2) out.push(['And', `${diff.length - 3} more sessions`, true]);
+  } else if (id === 'profile') {
+    const b = x.bench || {}, c = o.bench || {};
+    say('Units', x.units === 'mi' ? 'miles' : 'km', o.units === 'mi' ? 'miles' : 'km'); say('Age', x.age, o.age); say('Maximum heart rate', x.maxHr, o.maxHr); say('Resting heart rate', x.restHr, o.restHr); say('Running result', run(b.run), run(c.run)); say('Rowing result', row(b.row), row(c.row));
+    say('Own zones', x.zones && 'set', o.zones && JSON.stringify(o.zones) === JSON.stringify(x.zones) ? 'set' : o.zones && 'other'); say('Saved sessions', (x.library || []).length, (o.library || []).length);
+  } else if (id[0] === 'a') {
+    say('Sport', SPORTS[x.sport], SPORTS[o.sport]); say('Date', date(x.date), o.date && date(o.date)); say('Distance', x.dist && fmtDist(x.sport, x.dist), o.dist && fmtDist(o.sport, o.dist)); say('Time', hms(x.dur), o.dur && hms(o.dur)); say('Type', x.type, o.type); say('Effort', x.rpe && `${x.rpe} of 10`, o.rpe && `${o.rpe} of 10`); say('Heart rate', x.hr, o.hr); say('Notes', (x.notes || '').slice(0, 80), (o.notes || '').slice(0, 80));
+  } else {
+    const checks = v => (v.checks || []).length;
+    say('Entry', H.title(x), o.what && H.title(o)); say('Started', date(x.start), o.start && date(o.start)); say('Ended', x.end && date(x.end), o.end && date(o.end)); say('Check-ins', checks(x), checks(o)); say('Notes', (x.notes || '').slice(0, 80), (o.notes || '').slice(0, 80));
+  }
+  const show = other && out.some(r => r[2]) ? out.filter(r => r[2]) : out;
+  return show.map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join('') || '<span>Small details differ</span>';
+}
+
 /* ---------- toast and events ---------- */
 let toastT;
 function toast(msg, undo, ms) {
@@ -1406,7 +1432,7 @@ const ACTS = {
   injury: () => healthForm({ kind: 'injury' }), illness: () => healthForm({ kind: 'illness' }), condition: () => healthForm({ kind: 'condition' }),
   clearfind: () => { filter = search = ''; shown = 60; render(); },
   more: () => { shown += 100; $('#log-list').innerHTML = logList(); },
-  sample: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData()); location.hash = '#home'; }, samplerow: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData('row')); location.hash = '#home'; }, endsample: () => { if (dlg.open) dlg.close(); Store.endSample(); if (held) { const t = held; held = null; take(t); } }, damaged: damagedForm,
+  sample: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData()); location.hash = '#home'; }, samplerow: () => { if (dlg.open) dlg.close(); Store.loadSample(sampleData('row')); location.hash = '#home'; }, endsample: () => { if (dlg.open) dlg.close(); Store.endSample(); if (held) { const t = held; held = null; take(t); } }, damaged: damagedForm, account: () => Account.open(),
   tour: () => Tour.ask(true, 'welcome'), retour: () => Tour.ask(true, 'profile'), example: () => Tour.ask(false),
   clearplan: () => { const p = Store.plan; Store.set('plan', null); toast('Plan removed. Your log is unchanged.', () => Store.set('plan', p)); }
 };
@@ -1499,10 +1525,10 @@ function render() {
   facts();
   const r = route(), typing = document.activeElement && document.activeElement.id === 'search', at = typing && document.activeElement.selectionStart;
   const hurt = Store.isSample ? 0 : Store.damaged.length + (Store.lost ? 1 : 0);
-  const trouble = (/^(Not saved|Storage is full)/.test(Store.status) ? `<div class="bar bad" role="alert">${esc(Store.status)}</div>` : '') + (hurt ? `<div class="bar" role="alert"><span>Some saved data is damaged and is not being used.</span><button data-act="damaged">Review and remove</button></div>` : '');
+  const trouble = (/^(Not saved|Storage is full)/.test(Store.status) ? `<div class="bar bad" role="alert">${esc(Store.status)}</div>` : '') + (hurt ? `<div class="bar" role="alert"><span>Some saved data is damaged and is not being used.</span><button data-act="damaged">Review and remove</button></div>` : '') + Account.notice;
   $('#view').innerHTML = (Store.isSample || trouble ? `<div class="wrap">${trouble}${Store.isSample ? '<div class="bar"><span>Sample data. Nothing here is saved.</span><button data-act="endsample">Exit sample</button></div>' : ''}</div>` : '') + VIEWS[r]();
   $$('nav a').forEach(a => a.getAttribute('href') === '#' + r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  $('#status').textContent = Store.status;
+  $('#status').textContent = Store.status; Account.drawn();
   if (typing && $('#search')) { $('#search').focus(); $('#search').setSelectionRange(at, at); }
   if (r !== lastRoute) { scrollTo(0, 0); lastRoute = r; }
   if (location.hash !== lastHash) { lastHash = location.hash; const p = lastHash === '#plan' && $('#plan'); if (p) p.scrollIntoView(); }
@@ -1559,7 +1585,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { St
 /* ---------- start ---------- */
 Tour.init({ show, render, icon, esc, today, day, toast, facts: () => F, sample: sampleData, goal: goalForm });
 function start(saved) {
-  Store.init(render); render(); receive();
+  /* What arrives from an account waits while a form, a drag or an Undo is open, so none of them works from a record that has changed. */
+  Store.init(render, () => !!drag || dlg.open && !(openForm && openForm.name === 'account') || !!$('#toast.on button'));
+  Account.init({ show, field, icon, esc, toast, render, name: Checks.nameOf, brief, showing: () => dlg.open && !!openForm && openForm.name === 'account', save: (name, data, mime) => saveFile(name, data, mime) });
+  render(); receive();
   if (saved && saved.form) {                                               // the page was updated while a form was open: put it back
     const f = { log: logForm, goal: goalForm, target: targetForm, profile: profileForm, health: healthForm, check: checkForm, strava: stravaForm, review: reviewForm, week: weekForm, tune: tuneForm, strength: strengthForm, zones: zonesForm, steps: stepsForm }[saved.form.name];
     const put = ticks => (saved.vals || []).forEach(([id, v]) => { const el = document.getElementById(id); if (el && (typeof v === 'boolean' || !ticks)) el[typeof v === 'boolean' ? 'checked' : 'value'] = v; });
