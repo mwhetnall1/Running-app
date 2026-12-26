@@ -308,7 +308,7 @@ function goalCheck(goalKey, target, look, weeks) {
   if (share <= (run ? 0.002 : 0.0015)) return { level: 'ok', text: `Your recent results already point to this time.${share < -0.005 ? ' You could aim higher.' : ''}` };
   const watts = t => splitToWatts(t / g.dist * 500), need = run ? share : watts(target) / watts(est.now) - 1, rate = need / gainWeeks(weeks);
   const s = Math.round(gap), by = gap < 60 ? (run ? s : gap.toFixed(1)) + ' s' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`;
-  const size = `${by} faster than your middle estimate${run ? ` (${(need * 100).toFixed(1)}%)` : `, or ${(need * 100).toFixed(0)}% more power (${Math.round(watts(est.now))} to ${Math.round(watts(target))} W)`}, with ${weeks < 1 ? 'less than a week' : weeks === 1 ? '1 week' : weeks + ' weeks'} to go.`;
+  const size = `${by} faster than your middle estimate${run ? ` (${(need * 100).toFixed(1)}%)` : `, or ${(need * 100).toFixed(0)}% more power (${Math.round(watts(est.now))} to ${Math.round(watts(target))} W)`}, with ${weeks < 1 ? 'less than a week' : weeks === 1 ? '1 week' : weeks + ' weeks'} of training to go.`;
   const inside = target >= est.lo, where = inside ? 'It is inside your likely range today.' : 'It is faster than your likely range today.';
   if (rate <= RATE[g.sport][0]) return { level: 'ok', text: `Realistic: ${size} ${where}` };
   if (look.fit[g.sport].floor) return { level: 'warn', text: `Hard to judge: ${size} That estimate comes from hard workouts only, so you may be faster. Log a race or time trial to check.` };
@@ -702,12 +702,15 @@ const TUNES = {
 };
 const DEMAND = ['hard', 'threshold', 'steady', 'long', 'race'];
 const tuneInfo = (sport, dist) => { const t = (TUNES[sport] || []).find(x => x[0] === dist); return t && { dist, name: t[1], after: t[2], before: t[3] }; };
+/* The first day a plan can hold a session: today, or later for one set up in advance. */
+const firstDay = (plan, today) => plan && plan.start > today ? plan.start : today;
 /* Why this race cannot be added, or ''. */
 function tuneProblem(plan, date, dist, today) {
   const g = GOALS[plan.goal], t = tuneInfo(g.sport, dist);
   if (!t) return 'Choose a distance.';
   if (!date) return 'Choose a date.';
   if (date <= today) return 'Choose a date from tomorrow.';
+  if (date < firstDay(plan, today)) return 'That is before your plan starts.';
   if (diffDays(date, plan.date) < t.before) return `Leave at least ${t.before} days between a ${t.name} and your ${g.name}, so you arrive fresh.`;
   if (plan.sessions.some(s => s.tune && s.date !== date && Math.abs(diffDays(s.date, date)) <= 6)) return 'You already have a tune-up race within a week of that.';
   if (plan.sessions.some(s => s.tune && s.date === date)) return 'You already have a tune-up race that day.';
@@ -742,7 +745,8 @@ const strengthOk = (plan, date) => {
   const next = addDays(date, 1), live = plan.sessions.filter(s => !s.strength && !s.skip && !s.rest);
   return diffDays(date, plan.date) > 7 && !live.some(s => s.date === next && DEMAND.includes(s.kind) || s.date === date && ['long', 'race'].includes(s.kind) || s.tune && s.date > date && diffDays(date, s.date) <= 2);
 };
-function placeStrength(plan, today, done) {
+function placeStrength(plan, now, done) {
+  const today = firstDay(plan, now);
   const want = plan.strength || 0, keep = plan.sessions.filter(s => !s.strength || s.date < today || done && done(s)), had = plan.sessions.filter(s => !keep.includes(s)), key = planKey(), out = [];
   const base = { ...plan, sessions: keep };
   for (const w of plan.weeks) {
@@ -939,7 +943,7 @@ function advice(o) {
   return notes;
 }
 
-const api = { strokeRate, onWater, kindOf, sizeSteps, swaps, TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
+const api = { firstDay, strokeRate, onWater, kindOf, sizeSteps, swaps, TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
