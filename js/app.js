@@ -224,15 +224,15 @@ const goalTime = (g, s) => g.sport === 'row' ? split(s) : hms(s);
 const openWeeks = new Set();
 function viewHome() {
   const { plan, acts } = F;
-  if (!plan && !acts.length) return Store.status === 'Connecting' && performance.now() < 8000 ? `<div class="wrap home solo"><div class="card now" aria-busy="true"><p class="soft">Loading your training</p></div></div>` : welcome();
-  const back = away(), main = `${back ? backCard(back) : todayCard()}${checkInCard()}${healthStrip()}${plan && plan.date < F.t ? '' : Tour.checklist()}${weekCard()}`;
-  if (!plan) return `<div class="wrap home solo"><div class="stack">${main}${onlyHere()}<section class="card"><h2>Recent</h2><ul class="list">${acts.slice(0, 5).map(actItem).join('')}</ul></section></div></div>`;
-  return `<div class="wrap home"><div class="stack">${main}${onlyHere()}</div><div class="stack side" id="plan">${planCard()}${estimateCard()}</div><div class="stack lower">${weeksCard()}</div></div>`;
+  if (!plan && !acts.length && !F.profile.ride) return Store.status === 'Connecting' && performance.now() < 8000 ? `<div class="wrap home solo"><div class="card now" aria-busy="true"><p class="soft">Loading your training</p></div></div>` : welcome();
+  const back = away(), main = `${back ? backCard(back) : todayCard()}${checkInCard()}${healthStrip()}${plan && plan.date < F.t ? '' : Tour.checklist()}${weekCard()}`, ride = rideCard();
+  if (!plan) return `<div class="wrap home solo"><div class="stack">${main}${ride}${onlyHere()}<section class="card" ${acts.length ? '' : 'hidden'}><h2>Recent</h2><ul class="list">${acts.slice(0, 5).map(actItem).join('')}</ul></section></div></div>`;
+  return `<div class="wrap home"><div class="stack">${main}${onlyHere()}</div><div class="stack side" id="plan">${planCard()}${estimateCard()}${ride}</div><div class="stack lower">${weeksCard()}</div></div>`;
 }
 function welcome() {
   const go = (act, text) => `<li><button data-act="${act}">${text}${icon('next', 1)}</button></li>`;
-  return `<div class="wrap home solo"><div class="stack"><section class="card now"><h1>Train for your next best</h1><p style="margin-top:8px">Pick a race and a date. You get a weekly plan with targets from your own results.</p>
-    <div class="keys3" style="margin-top:20px"><div class="key"><b>5K to marathon</b><span>Running</span></div><div class="key"><b>2k and 5k</b><span>Rowing</span></div></div>
+  return `<div class="wrap home solo"><div class="stack"><section class="card now"><h1>Train for your next best</h1><p style="margin-top:8px">Pick a race and a date for a weekly plan with targets from your own results. Or track your cycling.</p>
+    <div class="keys3" style="margin-top:20px"><div class="key"><b>5K to marathon</b><span>Running</span></div><div class="key"><b>2k and 5k</b><span>Rowing</span></div><div class="key"><b>Hours a week</b><span>Cycling</span></div></div>
     <div class="go two"><button class="main" data-act="goal">Set a goal</button>${Tour.loaded() ? '<button data-act="tour">Take a 1-minute tour</button>' : ''}</div></section>
     ${onlyHere()}<section class="card" style="padding-block:4px"><ul class="nav-list">${go('log', 'Log an activity')}${go('import', 'Import past workouts')}${go('example', 'Explore an example')}${Account.on && !Account.email ? `<li><button data-act="account">Sign in to your account${icon('next', 1)}</button></li>` : ''}</ul></section></div></div>`;
 }
@@ -267,7 +267,7 @@ function pickUp() {
 function todayCard() {
   const { plan, t } = F, card = (meta, body, go, ic) => `<section class="card now" aria-label="Today"><div class="meta"><span>${date(t, { weekday: 'long', day: 'numeric', month: 'long' })}</span>${meta}</div>${body}${go ? `<div class="go">${go}</div>` : ''}</section>`;
   const logBtn = '<button class="main" data-act="log">Log activity</button>', h = (text, ic) => `<h1>${ic ? icon(ic) : ''}<span>${esc(text)}</span></h1>`;
-  if (!plan) return card('', h('No goal yet') + '<p style="margin-top:8px">A goal turns your log into a weekly plan.</p>', '<button class="main" data-act="goal">Set a goal</button><button data-act="log">Log activity</button>');
+  if (!plan) return card('', h(F.profile.ride ? 'No race goal yet' : 'No goal yet') + '<p style="margin-top:8px">A race goal turns your log into a weekly plan.</p>', '<button class="main" data-act="goal">Set a goal</button><button data-act="log">Log activity</button>');
   const g = E.GOALS[plan.goal], left = E.diffDays(t, plan.date), all = plan.sessions.filter(x => x.date === t);
   if (left < 0) { const r = plan.sessions.find(x => x.race), a = r && F.m[r.id]; return card('', h(a ? `${g.name} complete` : `${g.name} was on ${date(plan.date)}`, a ? 'check' : 'flag') + (a ? `<span class="fig">${goalTime(g, a.dur)}</span><p>${[rate(a), power(a)].filter(Boolean).join(', ')}${plan.target ? `. ${versus(g, a.dur, plan.target)}` : ''}</p>` : '<p style="margin-top:8px">Log your result, then choose what comes next.</p>') + planSummary(), a ? '<button class="main" data-act="goal">Set next goal</button>' : `${r ? `<button class="main" data-logsession="${esc(r.id)}">Log result</button>` : ''}<button data-act="goal">Set next goal</button>`); }
   const next = plan.sessions.find(x => x.date > t && !x.skip && !x.rest), then = next ? `<p class="set"><span class="soft">Next</span> <b>${esc(next.title)}</b>, ${amount(next)} on ${onDay(next.date)}</p>` : '';
@@ -388,11 +388,49 @@ function weekCard() {
 function planCard() {
   const { plan, t } = F, g = E.GOALS[plan.goal], w = weekVolumes().filter(x => !x.goal), left = E.diffDays(t, plan.date), past = w.filter(x => x.end < t).length, val = planUnit(), n = Math.min(w.length, past + 1);
   const due = plan.sessions.filter(s => s.date <= t && !s.race && !s.tune && !s.skip && !s.goal && s.sport === g.sport).reduce((n, s) => n + val(s), 0), done = w.reduce((n, x) => n + x.done, 0);
-  return `<section class="card"><div class="head"><h2>${esc(g.name)}</h2><details class="menu"><summary>Manage plan</summary><div>${left >= 0 && !plan.water ? `<button data-act="target">${plan.target ? 'Change' : 'Add a'} target time</button>` : ''}${left > 6 ? '<button data-act="style">Change style</button>' : ''}${left > 7 ? `<button data-act="tune">Add a tune-up race</button><button data-act="strength">Strength sessions</button>` : ''}<button data-act="goal">${left > 6 ? 'Change goal or rebuild' : left >= 0 ? 'Change goal or date' : 'Set next goal'}</button>${plan.date >= t ? '<button data-act="calendar">Add to calendar</button>' : ''}<button data-act="clearplan">Remove plan</button></div></details></div>
+  return `<section class="card"><div class="head"><h2>${esc(g.name)}</h2><details class="menu"><summary>Manage plan</summary><div>${left >= 0 && !plan.water ? `<button data-act="target">${plan.target ? 'Change' : 'Add a'} target time</button>` : ''}${left > 6 ? '<button data-act="style">Change style</button>' : ''}${left > 7 ? `<button data-act="tune">Add a tune-up race</button><button data-act="strength">Strength sessions</button>` : ''}<button data-act="goal">${left > 6 ? 'Change goal or rebuild' : left >= 0 ? 'Change goal or date' : 'Set next goal'}</button>${plan.date >= t ? '<button data-act="calendar">Add to calendar</button>' : ''}${F.profile.ride ? '' : '<button data-act="ride">Add a cycling goal</button>'}<button data-act="clearplan">Remove plan</button></div></details></div>
     <span class="fig">${left > 0 ? fig(`${left} ${left === 1 ? 'day' : 'days'}`) : left === 0 ? 'Today' : 'Finished'}</span><p class="soft">${date(plan.date, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</p><p class="soft">${STYLES[E.styleOf(plan.style)].name} style</p>
     <div class="segs" role="img" aria-label="${notYet(plan) ? `Starts ${date(plan.start)}` : `Week ${n} of ${w.length}`}">${w.map(x => `<i class="${x.end < t ? 'past' : x.start <= t ? 'cur' : ''}">${x.start <= t && x.end >= t ? `<u style="width:${Math.round(E.diffDays(x.start, t) / 7 * 100)}%"></u>` : ''}</i>`).join('')}</div>
     <div class="keys3">${notYet(plan) ? `<div class="key"><b>${date(plan.start)}</b><span>Starts</span></div><div class="key"><b>${w.filter(x => x.end >= plan.start).length}</b><span>Weeks</span></div></div>` : `<div class="key"><b>${left < 0 ? w.length : `${n} <span class="soft">of ${w.length}</span>`}</b><span>${left < 0 ? 'Weeks' : 'Week'}</span></div><div class="key"><b>${fig(volText(done))}</b><span>of ${volText(due)} planned${left < 0 ? '' : ' so far'}</span></div></div>`}
     <div class="foot"><button class="link" data-act="plandetail">Season and training zones</button></div></section>`;
+}
+/* Cycling goal: riding time against a target of one's own. It sits beside the plan and never changes it. */
+const minsOf = m => mins(m * 60);
+function rideCard() {
+  const g = F.profile.ride; if (!g) return '';
+  const p = E.rideProgress(F.acts, g, F.t), lv = H.levels(F.health, F.t, F.t).lv.bike, l = p.long, pc = Math.min(100, p.now / g.week * 100);
+  const line = p.left ? `${minsOf(p.left)} to go this week` : 'Weekly target reached';
+  return `<section class="card" id="ride"><div class="head"><h2 class="ttl">${icon('bike')}Cycling goal</h2><button class="link" data-act="ride">Change</button></div>
+    <span class="fig">${fig(minsOf(p.now))}</span><p class="soft">of ${minsOf(g.week)} this week</p>
+    <div class="meter" role="img" aria-label="${Math.round(pc)}% of this week's target"><i style="width:${pc}%"></i></div><p>${line}</p>
+    ${lv ? noteHtml({ level: lv === 2 ? 'bad' : 'warn', text: lv === 2 ? 'Your health log says not to ride for now. The goal can wait.' : 'Your health log says keep rides short and easy for now, even if that misses the target.' }) : ''}
+    ${l || p.judged ? `<div class="keys3" style="margin-top:12px">${l ? `<div class="key"><b>${l.best ? fig(minsOf(l.best)) : 'None yet'}</b><span>Longest ride, ${l.done ? 'target reached' : `target ${minsOf(g.long)}${g.by ? `${l.late ? ', was due' : ' by'} ${date(g.by)}` : ''}`}</span></div>` : ''}${p.judged ? `<div class="key"><b>${p.met} <span class="soft">of ${p.judged}</span></b><span>Full weeks on target</span></div>` : ''}</div>` : ''}</section>`;
+}
+const WHO = 'https://doi.org/10.1136/bjsports-2020-102955';
+function rideTrend() {
+  const g = F.profile.ride; if (!g) return ''; const src = (url, t) => `<a href="${url}" target="_blank" rel="noopener">${t}</a>`;
+  return `<section class="card"><div class="head"><h2 class="ttl">${icon('bike')}Cycling</h2><button class="link" data-act="ride">Change goal</button></div><b class="big">${fig(minsOf(E.weeklyVolume(F.acts, 'bike', F.t, 4)))}</b><p class="soft sub">A week, over the last four</p><svg class="chart" id="c-ride" role="img" aria-label="Cycling hours per week against your target of ${minsOf(g.week)}"></svg><div class="keys"><span><i style="background:var(--bike)"></i>Riding time</span><span><i class="ln"></i>Target</span></div><div id="t-ride"></div>
+    <details class="more"><summary>How this works</summary><p>Every ride you log or import counts by its time. Distance and speed do not count here, because wind, hills and drafting change them. Tuned gives no cycling predictions or power zones.</p>
+    <p style="margin-top:8px">The World Health Organization advises adults to do 150 to 300 minutes of moderate activity a week, or half that if vigorous, counting all sports together (${src(WHO, 'WHO 2020')}). Your target is your own choice and can be above or below that.</p>
+    <p style="margin-top:8px">Setting a goal and recording progress both helped people follow through in pooled trials (${src('https://doi.org/10.1080/17437199.2015.1104258', 'McEwan 2015')}, ${src('https://doi.org/10.1037/bul0000025', 'Harkin 2016')}). They were not studies of cyclists or of this app.</p></details></section>`;
+}
+/* Cycling pace: one route ridden hard again and again. */
+const speed = kmh => miles() ? `${(kmh / 1.609344).toFixed(1)} mph` : `${kmh.toFixed(1)} km/h`;
+const VERDICT = { faster: 'Faster than your baseline', slower: 'Slower than your baseline', same: 'No clear change from your baseline' };
+function pacePanel() {
+  const all = E.ridePace(F.acts, F.t); if (!all.length && !F.profile.ride) return '';
+  const lv = H.levels(F.health, F.t, F.t).lv.bike, src = (doi, t) => `<a href="https://doi.org/${doi}" target="_blank" rel="noopener">${t}</a>`, range = miles() ? '6.2 to 25 miles' : '10 to 40 km';
+  const about = { practice: 'Practice', baseline: 'Baseline', conditions: 'Not compared: conditions', distance: 'Not compared: distance differs' };
+  const block = (r, i) => {
+    const now = r.tries.filter(x => x.a === r.last)[0] || r.tries[r.tries.length - 1], pct = !r.verdict ? 0 : (r.base.dur - r.last.dur) / r.base.dur * 100;
+    const say = r.verdict ? `${r.sure ? VERDICT[r.verdict] : `Possibly ${r.verdict} than your baseline`}: ${Math.abs(pct) < 0.05 ? 'the same time' : `${Math.abs(pct).toFixed(1)}% ${pct > 0 ? 'less' : 'more'} time`}.${r.verdict === 'same' ? ' Differences under 5% can be weather or an off day.' : r.sure ? '' : ' One more test like this would confirm it.'}` : `${r.need} more ${r.need === 1 ? 'test' : 'tests'} in fair conditions to compare. The first is practice and the second sets your baseline.`;
+    const rows = dataTable(['Date', 'Time', 'Speed', 'Used as'], [...r.tries].reverse().map(x => [date(x.a.date), hms(x.a.dur), speed(x.kmh), about[x.as] || 'Compared']));
+    return i ? `<details class="more"><summary>${esc(r.name)}</summary><p>${speed(now.kmh)}. ${say}</p>${rows}</details>` : `<b class="big">${fig(speed(now.kmh))}</b><p class="soft sub">${esc(r.name)}, ${long(r.dist)}, ${date(now.a.date)}</p><p style="margin-top:8px">${say}</p>${r.base ? '<svg class="chart" id="c-pace" role="img" aria-label="Speed in each compared test, with the range of normal variation around your baseline"></svg><div class="keys"><span><i class="ln"></i>Your tests</span><span><i style="background:color-mix(in srgb,var(--cross) 30%,var(--panel))"></i>Normal variation</span></div>' : ''}${rows}`;
+  };
+  return `<section class="card" id="pace"><div class="head"><h2 class="ttl">${icon('bike')}Cycling pace</h2>${lv ? '' : '<button class="link" data-act="pacetest">Log a test</button>'}</div>${all.length ? all.map(block).join('') : `<p>Ride the same route hard every few weeks to see if you are getting faster.</p>`}
+    ${lv ? noteHtml({ level: lv === 2 ? 'bad' : 'warn', text: 'Leave hard tests until your health log is clear.' }) : ''}
+    <details class="more" ${all.length ? '' : 'open'}><summary>How to do a test</summary><ul class="plain"><li>Pick a loop of ${range} with few stops, or an indoor trainer you always use.</li><li>Go on a dry day with light wind, rested, at about the same time of day.</li><li>Use the same bike, tyre pressure and clothing. Ride alone, not behind others.</li><li>Warm up, then ride as fast as you can hold to the end, within the traffic rules. Log only that part.</li></ul><p class="soft" style="margin-top:8px">Skip it if you are ill, injured or have a heart condition, unless a clinician has cleared hard exercise.</p></details>
+    <details class="more"><summary>Why this way</summary><p>Everyday average speed changes with wind, hills, traffic and drafting. Repeating one route in similar conditions removes much of that. Eight trained cyclists who repeated a flat 36 km outdoors, in very light wind, varied by 1.4% (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3887331/" target="_blank" rel="noopener">Tan 2005</a>).</p><p style="margin-top:8px">Recreational cyclists in a laboratory needed about a 4% change in time, after one practice, before it stood out from normal variation (${src('10.1016/j.jsams.2018.01.004', 'Borg 2018')}). Both studies were small and in men. Tuned uses 5% to allow for weather, and two tests in a row, which is our judgement. Smaller real gains can go unmarked.</p></details></section>`;
 }
 /* 5. Am I on course for my target? */
 function estimateCard() {
@@ -462,7 +500,7 @@ function actItem(a) {
 }
 function activityCard(id) {
   const a = F.acts.find(x => x.id === id); if (!a) return;
-  const on = sessionOf(a), r = rate(a), m = /^([\d:.]+)\s*(.*)$/.exec(r || ''), keys = [a.dist && ['Time', hms(a.dur)], r && [a.sport === 'run' ? 'Pace' : a.sport === 'row' ? 'Split' : a.sport === 'bike' ? 'Speed' : 'Pace', m ? `${m[1]} ${m[2]}` : r], power(a) && ['Power', power(a)], a.spm && ['Stroke rate', a.spm + ' spm'], a.drag && ['Drag factor', String(a.drag)], a.water && ['Where', 'On the water'], a.hr && ['Heart rate', a.hr + ' bpm'], a.rpe && ['Effort', `${a.rpe} of 10`]].filter(Boolean);
+  const on = sessionOf(a), r = rate(a), m = /^([\d:.]+)\s*(.*)$/.exec(r || ''), keys = [a.dist && ['Time', hms(a.dur)], r && [a.sport === 'run' ? 'Pace' : a.sport === 'row' ? 'Split' : a.sport === 'bike' ? 'Speed' : 'Pace', m ? `${m[1]} ${m[2]}` : r], power(a) && ['Power', power(a)], a.spm && ['Stroke rate', a.spm + ' spm'], a.drag && ['Drag factor', String(a.drag)], a.route && ['Route', a.route], a.water && ['Where', 'On the water'], a.hr && ['Heart rate', a.hr + ' bpm'], a.rpe && ['Effort', `${a.rpe} of 10`]].filter(Boolean);
   show(`<div class="body"><div class="row soft"><small>${date(a.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</small></div><h2 id="dlg-title" class="ttl">${icon(a.sport in SPORTS ? a.sport : 'other')}${esc(actTitle(a))}</h2>
     <span class="fig">${fig(actKey(a))}</span><div class="keys3">${keys.map(([k, v]) => `<div class="key"><b>${/\d/.test(v) ? fig(v) : esc(v)}</b><span>${k}</span></div>`).join('')}</div>
     ${on ? `<div class="note ok"><b>Planned</b><span>Completes ${esc(H.lower(on.title))} on ${date(on.date)}.</span><button data-unlink="${esc(a.id)}">Unlink</button></div>` : ''}
@@ -516,7 +554,7 @@ function viewProgress() {
   <div class="duo">${races.length === 1 ? '<div class="stack">' : ''}<section class="card"><h2>Training time</h2><b class="big">${fig(mins(recent.reduce((n, a) => n + a.dur, 0) / 4))}</b><p class="soft sub">A week, over the last four</p><svg class="chart" id="c-vol" role="img" aria-label="Training hours per week by sport"></svg><div class="keys" id="k-vol"></div><div id="t-vol"></div></section>
   <section class="card"><h2>How hard you train</h2>${total ? `<b class="big">${pct[0]}%<small>easy</small></b><p class="soft sub">${bal.ok ? 'Good balance over four weeks' : pct[0] < 75 ? 'Aim for about 80% over four weeks' : 'Easy enough, but check the rest'}</p><div class="split" role="img" aria-label="${pct[0]}% easy, ${pct[1]}% moderate, ${pct[2]}% hard">${pct.map((p, i) => p ? `<i style="flex:${p};background:var(--${kc[i]})"></i>` : '').join('')}</div><div class="keys">${kn.map((n, i) => `<span><i style="background:var(--${kc[i]})"></i>${n} ${pct[i]}%</span>`).join('')}</div>
     <details class="more"><summary>See more</summary><p>${bal.text}</p><p style="margin-top:8px">Threshold and steady work counts as moderate, intervals and races as hard. Warm-ups and rests count as easy. Estimated from the session and how hard it felt.</p></details>` : '<p class="soft">Nothing logged in the last four weeks.</p>'}</section>
-  ${races.length === 1 ? '</div>' : ''}${races.join('')}</div></div>`;
+  ${races.length === 1 ? `</div><div class="stack">${races[0]}${rideTrend()}${pacePanel()}</div>` : rideTrend() + pacePanel() + races.join('')}</div></div>`;
 }
 
 /* ---------- charts ---------- */
@@ -530,7 +568,7 @@ function frame(max, W, H, u) {
 function drawCharts() {
   const a = $('#c-fit'), b = $('#c-vol');
   if (!b) return;
-  const t = F.t;
+  drawRides(); drawPace(); const t = F.t;
   if (a) { const W = a.clientWidth, H = a.clientHeight, s = E.loadSeries(F.acts, F.hp, t).slice(-182), max = Math.max(...s.map(p => Math.max(p.fitness, p.fatigue)), 1), f = frame(max, W, H);
     const x = i => f.x0 + 4 + (s.length > 1 ? i / (s.length - 1) : 1) * (W - f.x0 - 12), path = k => s.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + f.y(p[k]).toFixed(1)).join('');
     let lab = '', lastX = -99;
@@ -553,6 +591,25 @@ function drawCharts() {
     b.innerHTML = f.g + g;
     $('#k-vol').innerHTML = used.map(k => `<span><i style="background:var(--${k})"></i>${SPORTS[k]}</span>`).join('');
     $('#t-vol').innerHTML = dataTable(['Week of', ...used.map(k => SPORTS[k]), 'Total'], [...weeks].reverse().map(w => [date(w.st), ...used.map(k => w[k].toFixed(1)), tot(w).toFixed(1) + ' h'])); }
+}
+function drawPace() {
+  const b = $('#c-pace'), r = b && E.ridePace(F.acts, F.t)[0]; if (!r || !r.base) return;
+  const H = b.clientHeight, W = b.clientWidth, k = miles() ? 1.609344 : 1, of = d => r.dist / d * 3.6 / k, l = r.tries.filter(x => x.as === 'baseline' || x.as === 'counted').slice(-12), m = E.PACE.margin, lo = of(r.base.dur * (1 + m)), hi = of(r.base.dur * (1 - m));
+  const v = l.map(x => x.kmh / k), min = Math.min(lo, ...v), max = Math.max(hi, ...v), pad = (max - min) * 0.15, y = x => H - 24 - (x - min + pad) / (max - min + 2 * pad) * (H - 34), x0 = 40, x = i => l.length > 1 ? x0 + 16 + i / (l.length - 1) * (W - x0 - 40) : (W + x0) / 2;
+  const lab = [...new Set([0, l.length - 1])].map(i => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${date(l[i].a.date)}</text>`).join('');
+  b.innerHTML = `<rect x="${x0}" y="${y(hi)}" width="${W - x0}" height="${y(lo) - y(hi)}" fill="var(--cross)" opacity=".25"/>${[lo, hi].map(q => `<text x="${x0 - 6}" y="${y(q) + 4}" text-anchor="end">${q.toFixed(1)}</text>`).join('')}${lab}<path d="${v.map((q, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(q).toFixed(1)}`).join('')}" fill="none" stroke="var(--ink)" stroke-width="2"/>${v.map((q, i) => `<circle cx="${x(i)}" cy="${y(q)}" r="5" fill="var(--bike)" stroke="var(--panel)" stroke-width="2"/><rect x="${x(i) - 14}" y="0" width="28" height="${H}" fill="transparent" data-tip="${esc(`${date(l[i].a.date)}\n${hms(l[i].a.dur)}\n${speed(l[i].kmh)}`)}"/>`).join('')}`;
+}
+function drawRides() {
+  const b = $('#c-ride'), goal = F.profile.ride; if (!b || !goal) return;
+  const H = b.clientHeight, W = b.clientWidth, n = W < 420 ? 10 : 12, w = E.rideProgress(F.acts, goal, F.t, n).weeks, f = frame(Math.max(goal.week, ...w.map(x => x.min)) / 60, W, H, ' h'), slot = (W - f.x0 - 4) / n, bw = Math.min(24, slot - 4); let g = '', lx = -99;
+  w.forEach((x, i) => {
+    const cx = f.x0 + 4 + slot * (i + 0.5), y = f.y(x.min / 60), h = f.y(0) - y, r = Math.min(4, h);
+    if (x.min) g += `<path fill="var(--bike)" d="M${cx - bw / 2} ${y + h}V${y + r}q0 ${-r} ${r} ${-r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${y + h}z"/>`;
+    if (cx - lx > 62 && cx < W - 18) { g += `<text x="${cx}" y="${H - 6}" text-anchor="middle">${date(x.start)}</text>`; lx = cx; }
+    g += `<rect x="${cx - slot / 2}" y="0" width="${slot}" height="${H}" fill="transparent" data-tip="${esc(`Week of ${date(x.start)}\n${x.min ? minsOf(x.min) : 'No rides'}`)}"/>`;
+  });
+  b.innerHTML = f.g + g + `<line x1="${f.x0}" x2="${W}" y1="${f.y(goal.week / 60)}" y2="${f.y(goal.week / 60)}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 4" pointer-events="none"/>`;
+  $('#t-ride').innerHTML = dataTable(['Week of', 'Riding time'], [...w].reverse().map(x => [date(x.start), x.min ? minsOf(x.min) : 'None']));
 }
 const dataTable = (h, rows) => `<details class="more"><summary>Show as a table</summary><div class="scroll"><table><thead><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(x => `<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
 function tip(text, x, y) {
@@ -585,9 +642,10 @@ const dUnit = s => s === 'row' || s === 'swim' ? 'm' : unit();
 const toM = (v, s) => dUnit(s) === 'm' ? v : v * (miles() ? MI : 1000);
 const fromM = (m, s) => dUnit(s) === 'm' ? Math.round(m) : +(m / (miles() ? MI : 1000)).toFixed(2);
 
+const routes = () => E.ridePace(F.acts, F.t).map(r => r.name);
 function logForm(arg) {
   const old = arg && arg.edit && F.acts.find(a => a.id === arg.edit), s = arg && arg.session && F.plan && F.plan.sessions.find(x => x.id === arg.session);
-  const pre = arg && arg.pre, a = old || (pre ? { type: 'easy', rpe: 3, ...pre } : s ? { sport: s.sport, date: s.date > F.t ? F.t : s.date, water: s.sport === 'row' && !!s.water, dist: s.test ? s.steps.find(x => x.z === 'max').d : s.sport === 'run' || s.race || s.tune ? s.dist : 0, ...(s.strength ? { dur: s.dur, notes: 'Strength' } : {}), type: s.race || s.tune ? 'race' : s.test ? 'test' : s.kind === 'long' ? 'long' : s.kind === 'easy' ? 'easy' : 'workout', rpe: s.race || s.tune || s.test ? 10 : s.steps.some(x => x.z === 'subthreshold') ? 6 : { easy: 3, long: 4, steady: 6, threshold: 7, hard: 8 }[s.kind] } : { sport: F.acts[0] ? F.acts[0].sport : 'run', date: '', type: 'easy', rpe: 3 });
+  const pre = arg && arg.pre, a = old || (arg && arg.test ? { sport: 'bike', type: 'test', rpe: 10, route: routes()[0] } : null) || (pre ? { type: 'easy', rpe: 3, ...pre } : s ? { sport: s.sport, date: s.date > F.t ? F.t : s.date, water: s.sport === 'row' && !!s.water, dist: s.test ? s.steps.find(x => x.z === 'max').d : s.sport === 'run' || s.race || s.tune ? s.dist : 0, ...(s.strength ? { dur: s.dur, notes: 'Strength' } : {}), type: s.race || s.tune ? 'race' : s.test ? 'test' : s.kind === 'long' ? 'long' : s.kind === 'easy' ? 'easy' : 'workout', rpe: s.race || s.tune || s.test ? 10 : s.steps.some(x => x.z === 'subthreshold') ? 6 : { easy: 3, long: 4, steady: 6, threshold: 7, hard: 8 }[s.kind] } : { sport: F.acts[0] ? F.acts[0].sport : 'run', date: '', type: 'easy', rpe: 3 });
   show(`<form id="f-log" novalidate><h2 id="dlg-title">${old ? 'Edit activity' : pre ? 'Check this workout' : s ? 'Log: ' + esc(H.lower(s.title)) : 'Log activity'}</h2>${pre ? '<p class="soft">Sent from your iPhone. Some details were missing or had no units, so check them before saving.</p>' : ''}<div class="fields">
     <fieldset class="full"><legend>Sport</legend><div class="chips">${Object.keys(SPORTS).map(k => `<label><input type="radio" id="l-sport-${k}" name="sport" value="${k}" ${k === a.sport ? 'checked' : ''}><span>${icon(k)}${SPORTS[k]}</span></label>`).join('')}</div></fieldset>
     ${field('l-date', 'Date', `<input id="l-date" type="date" value="${a.date || F.t}">`)}
@@ -598,6 +656,7 @@ function logForm(arg) {
     <div class="full"><label class="f" for="l-rpe"><span>How hard did it feel? <span id="l-rpe-out" style="font-weight:400"></span></span><input id="l-rpe" type="range" min="1" max="10" step="1" value="${a.rpe || 4}"></label></div>
     <div class="full" id="l-reps"></div>
     <div class="full" id="l-row">${tick('l-water', 'On the water', !!a.water)}<details class="more" ${a.spm || a.drag ? 'open' : ''}><summary>Stroke rate and drag factor</summary><div class="fields" style="margin-top:12px">${field('l-spm', 'Average stroke rate', `<input id="l-spm" inputmode="numeric" autocomplete="off" value="${a.spm || ''}">`, 'Optional, strokes a minute')}<div id="l-dragbox">${field('l-drag', 'Drag factor', `<input id="l-drag" inputmode="numeric" autocomplete="off" value="${a.drag || ''}">`, 'Optional, from the erg monitor')}</div></div></details></div>
+    <div class="full" id="l-ride">${field('l-route', 'Route name', `<input id="l-route" list="l-routes" maxlength="60" autocomplete="off" value="${esc(a.route || '')}"><datalist id="l-routes">${routes().map(r => `<option value="${esc(r)}"></option>`).join('')}</datalist>`, `Optional. Use the same name each time to compare your pace over ${miles() ? '6.2 to 25 miles' : '10 to 40 km'}.`)}${tick('l-fair', 'Light wind, same bike, not behind other riders', !!a.fair)}</div>
     ${field('l-hr', 'Average heart rate', `<input id="l-hr" inputmode="numeric" autocomplete="off" value="${a.hr || ''}">`, 'Optional, in bpm')}
     <div class="full" id="l-hr-note" role="status"></div>
     ${field('l-notes', 'Notes', `<textarea id="l-notes" rows="2" maxlength="1000">${esc(a.notes)}</textarea>`, 'Optional')}</div>
@@ -630,9 +689,9 @@ function logForm(arg) {
     if (!e || e.target.id === 'l-type' || e.target.name === 'sport') { const keep = $('#l-reps [data-rep]') ? repVals() : null; if ($('#l-rd')) drawReps.d = val('l-rd'); drawReps(keep); }
     const reps = $('#l-reps [data-rep]') && readReps(); if ($('#l-rep-out')) $('#l-rep-out').textContent = reps && typeof reps === 'object' ? repSummary(reps, sport()) : '';
     const max = ['race', 'test'].includes(val('l-type')), r = rate({ sport: sport(), dist: toM(n('l-dist'), sport()), dur: readHms('l') }), row = sport() === 'row', water = row && $('#l-water').checked;
-    $('#l-row').hidden = !row; $('#l-dragbox').hidden = water;
+    $('#l-ride').hidden = !(max && sport() === 'bike'); $('#l-row').hidden = !row; $('#l-dragbox').hidden = water;
     const w = power({ sport: sport(), water, dist: n('l-dist'), dur: readHms('l') });
-    $('#l-out').textContent = [[r, w].filter(Boolean).join(', '), water ? 'Boat speed does not change your erg splits. Leave the distance blank if you do not know it.' : max ? 'Enter only the all-out part, without warm-up. It sets your training targets.' : ''].filter(Boolean).join('. ') || `Add distance and time to see your ${row ? 'split' : 'pace'}.`;
+    $('#l-out').textContent = [[r, w].filter(Boolean).join(', '), water ? 'Boat speed does not change your erg splits. Leave the distance blank if you do not know it.' : max ? `Enter only the all-out part, without warm-up.${['run', 'row'].includes(sport()) ? ' It sets your training targets.' : ''}` : ''].filter(Boolean).join('. ') || `Add distance and time to see your ${row ? 'split' : 'pace'}.`;
     const top = E.maxHr(F.profile), high = top && n('l-hr') > top ? noteHtml({ level: 'warn', text: `That is above your ${F.profile.maxHr ? '' : 'estimated '}maximum of ${top} bpm. Check it. If it is right, save it and update your maximum in your profile.` }) : '';
     if ($('#l-hr-note').innerHTML !== high) $('#l-hr-note').innerHTML = high;
     $('#l-rpe-out').textContent = `${val('l-rpe')} of 10, ${RPE[val('l-rpe')].toLowerCase()}`;
@@ -659,6 +718,11 @@ function logForm(arg) {
     const reps = readReps(); if (typeof reps === 'string') { $('#l-reps details').open = true; return fail(reps); }
     const id = old ? old.id : newId(), before = F.fit;
     let rec = { id, at: old ? old.at : Date.now(), sport: sp, date: d, type, dist, dur, rpe: +val('l-rpe'), notes: val('l-notes') };
+    if (sp === 'bike' && ['race', 'test'].includes(type) && val('l-route')) {
+      const route = val('l-route').replace(/\s+/g, ' ');
+      if (type === 'test' && !(dist >= E.PACE.min && dist <= E.PACE.max)) return fail(`Pace tests need a distance of ${miles() ? '6.2 to 25 miles' : '10 to 40 km'}. Change it, or clear the route name.`);
+      rec.route = route; if ($('#l-fair').checked) rec.fair = true;
+    }
     if (reps) rec.reps = reps; if (water) rec.water = true; if (spm) rec.spm = spm; if (drag) rec.drag = drag;
     if (hr) rec.hr = hr; if (pre && pre.start && pre.date === d) rec.start = pre.start;
     let ask = null; const stays = old && old.date === d && old.sport === sp;
@@ -918,7 +982,7 @@ function shortfall(o) {
 }
 function goalForm() {
   const p = Store.plan && Store.plan.date > F.t ? Store.plan : null, g0 = p ? p.goal : F.plan ? F.plan.goal : 'run10k', days = p ? p.days : [1, 3, 5, 6];
-  show(`<form id="f-goal" novalidate><h2 id="dlg-title">${p ? 'Change or rebuild your plan' : 'Set a goal'}</h2><p class="soft" id="g-keep">You can change all of this later.</p><div class="fields">
+  show(`<form id="f-goal" novalidate><h2 id="dlg-title">${p ? 'Change or rebuild your plan' : 'Set a goal'}</h2><p class="soft" id="g-keep">You can change all of this later.</p>${F.profile.ride ? '' : '<p class="soft">For cycling, Tuned tracks progress and does not build a plan. <button type="button" class="link" data-act="ride">Set a cycling goal</button></p>'}<div class="fields">
     <fieldset class="full"><legend>Goal</legend><div class="chips">${Object.entries(E.GOALS).map(([k, g]) => `<label><input type="radio" id="g-${k}" name="goal" value="${k}" ${k === g0 ? 'checked' : ''}><span>${g.name}</span></label>`).join('')}</div></fieldset>
     <fieldset class="full" id="g-where"><legend>Where will you row?</legend><div class="chips">${[['erg', 'Erg'], ['water', 'On the water']].map(([k, t]) => `<label><input type="radio" id="g-${k}" name="where" value="${k}" ${(p && p.water ? 'water' : 'erg') === k ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div><span class="hint" id="g-where-h"></span></fieldset>
     ${field('g-date', 'Race or test date', `<input id="g-date" type="date" value="${p ? p.date : ''}" min="${E.addDays(F.t, 7)}" max="${E.addDays(F.t, 371)}">`, '<span id="g-weeks"></span>')}
@@ -1062,6 +1126,33 @@ function tuneForm() {
   $('#f-tune').onsubmit = e => {
     e.preventDefault(); const { date: d, dist } = pick(), was = Store.plan, no = E.tuneProblem(was, d, dist, F.t); if (no) return fail(no);
     dlg.close(); Store.set('plan', settled(E.addTune(was, d, dist, done))); toast(`Tune-up ${E.tuneInfo(g.sport, dist).name} added on ${date(d, DM)}`, () => Store.set('plan', was));
+  };
+}
+/* Hours and minutes, kept as minutes. */
+const hmFields = (p, m) => `<div class="hms two">${[['h', 'Hours', Math.floor((m || 0) / 60)], ['m', 'Minutes', (m || 0) % 60]].map(([k, l, v]) => `<label><input id="${p}-${k}" inputmode="numeric" autocomplete="off" value="${m ? v : ''}"><span>${l}</span></label>`).join('')}</div>`;
+function rideForm() {
+  const g = F.profile.ride || {}, usual = Math.round(E.weeklyVolume(F.acts, 'bike', F.t, 4)), young = F.profile.age && F.profile.age < 18;
+  show(`<form id="f-ride" novalidate><h2 id="dlg-title">Cycling goal</h2><p class="soft">Track your riding time beside any running or rowing plan. Your plan does not change.</p><div class="fields">
+    <fieldset class="full"><legend>Riding time each week</legend>${hmFields('b', g.week)}<span class="hint">${usual ? `You have averaged ${minsOf(usual)} a week over the last four weeks.` : 'No rides logged in the last four weeks.'} ${young ? 'For ages 5 to 17, the World Health Organization advises an average of 60 minutes of activity a day, all sports together.' : 'The World Health Organization advises adults to do 150 to 300 minutes of moderate activity a week, all sports together.'}</span></fieldset>
+    <fieldset class="full"><legend>Longest ride to build up to</legend>${hmFields('bl', g.long)}<span class="hint">Optional. Counts single rides from the day you set it.</span></fieldset>
+    ${field('b-by', 'By', `<input id="b-by" type="date" value="${g.by || ''}">`, 'Optional')}</div>
+    <div id="b-out" aria-live="polite"></div><p class="err" id="err" role="alert"></p><div class="actions"><button class="main">Save goal</button><button type="button" data-act="close">Cancel</button>${g.week ? '<button type="button" class="quiet push" id="b-del">Remove goal</button>' : ''}</div></form>`, 'ride');
+  const read = p => Math.round(n(p + '-h') * 60 + n(p + '-m')), wrong = p => ['h', 'm'].some(k => wrongNum(`${p}-${k}`, true)) || ['h', 'm'].some(k => val(`${p}-${k}`)) && !read(p);
+  const upd = () => {
+    const w = read('b'); $('#b-out').innerHTML = w >= 10 && w !== g.week && E.rideJump(w, usual) ? noteHtml({ level: 'warn', text: `That is well above ${usual ? 'what you ride now' : 'the riding in your log'}. If you are new to it, start lower and raise it as it gets comfortable. The World Health Organization advises building up gradually, and we found no study that sets a safe rate for cyclists.` }) : '';
+  };
+  dlg.oninput = upd; upd();
+  const put = (ride, msg) => { const was = Store.raw('profile'), { ride: old, ...rest } = Store.profile; dlg.close(); Store.set('profile', ride ? { ...rest, ride } : rest); toast(msg, () => Store.set('profile', was)); };
+  if ($('#b-del')) $('#b-del').onclick = () => put(null, 'Cycling goal removed. Your rides are still in your log.');
+  $('#f-ride').onsubmit = e => {
+    e.preventDefault(); const week = read('b'), far = read('bl'), by = val('b-by');
+    if (wrong('b') || !week) return fail('Enter how long you want to ride each week.');
+    if (week < 10 || week > 2400) return fail('Weekly riding time should be between 10 minutes and 40 hours.');
+    if (wrong('bl')) return fail('The longest ride must be more than zero. Leave it blank if you have none.');
+    if (far && (far < 10 || far > 1440)) return fail('The longest ride should be between 10 minutes and 24 hours.');
+    if (by && !far) return fail('Add the longest ride you want to reach by that date, or clear the date.');
+    if (by && by !== g.by && by <= F.t) return fail('Choose a date from tomorrow.');
+    put({ week, since: week === g.week ? g.since : F.t, ...(far ? { long: far, longSince: g.long ? g.longSince || g.since : F.t, ...(by ? { by } : {}) } : {}) }, 'Cycling goal saved');
   };
 }
 function strengthForm() {
@@ -1396,7 +1487,7 @@ function sampleData(sport) {
 }
 
 function sampleRow() {
-  const t = today(), docs = { profile: { units: Store.profile.units || 'km', age: 29, maxHr: 192, restHr: 54 } }, start = E.addDays(E.monday(t), -56);
+  const t = today(), docs = { profile: { units: Store.profile.units || 'km', age: 29, maxHr: 192, restHr: 54, ride: { week: 30, since: E.addDays(E.monday(t), -56) } } }, start = E.addDays(E.monday(t), -56);
   let r = 11; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647, put = a => { const id = 's' + Object.keys(docs).length; docs['a-' + id] = { id, at: 0, notes: '', ...a }; };
   const piece = (d, type, min, sp, x) => put({ sport: 'row', date: d, type, dur: min * 60, dist: Math.round(min * 60 / sp * 50) * 10, rpe: type === 'workout' ? 7 : 3, hr: type === 'workout' ? 166 : 142, ...x });
   for (let i = 0; i < 28; i++) { const d = E.addDays(start, i - 28), k = E.dow(d); if (k === 0 || k === 3) piece(d, 'easy', 35, 134); if (k === 5) piece(d, 'long', 50, 135); }
@@ -1416,7 +1507,7 @@ function sampleRow() {
 /* What tells two versions of a record apart, for choosing between them. */
 function brief(id, x, other) {
   if (Checks.doc(id, x)) return '<span>Damaged: cannot be shown</span>';
-  const run = v => v && `${fmtDist('run', v.dist)} in ${hms(v.dur)}`, row = v => v && `${fmtDist('row', v.dist)} in ${hms(v.dur)}`, o = other || {}, out = [];
+  const run = v => v && `${fmtDist('run', v.dist)} in ${hms(v.dur)}`, row = v => v && `${fmtDist('row', v.dist)} in ${hms(v.dur)}`, ride = g => g && `${minsOf(g.week)} a week${g.long ? `, longest ${minsOf(g.long)}` : ''}${g.by ? `, by ${date(g.by)}` : ''}`, o = other || {}, out = [];
   const say = (name, v, w) => { if (v || w) out.push([name, v || 'none', v !== w]); };
   if (id === 'plan') {
     const p = { ...x }, was = new Set((o.sessions || []).map(s => JSON.stringify(s))), diff = p.sessions.filter(s => !was.has(JSON.stringify(s)));
@@ -1425,10 +1516,10 @@ function brief(id, x, other) {
     if (diff.length > 3 && diff.length < p.sessions.length / 2) out.push(['And', `${diff.length - 3} more sessions`, true]);
   } else if (id === 'profile') {
     const b = x.bench || {}, c = o.bench || {};
-    say('Units', x.units === 'mi' ? 'miles' : 'km', o.units === 'mi' ? 'miles' : 'km'); say('Age', x.age, o.age); say('Maximum heart rate', x.maxHr, o.maxHr); say('Resting heart rate', x.restHr, o.restHr); say('Running result', run(b.run), run(c.run)); say('Rowing result', row(b.row), row(c.row));
+    say('Units', x.units === 'mi' ? 'miles' : 'km', o.units === 'mi' ? 'miles' : 'km'); say('Age', x.age, o.age); say('Maximum heart rate', x.maxHr, o.maxHr); say('Resting heart rate', x.restHr, o.restHr); say('Running result', run(b.run), run(c.run)); say('Rowing result', row(b.row), row(c.row)); say('Cycling goal', ride(x.ride), ride(o.ride));
     say('Own zones', x.zones && 'set', o.zones && JSON.stringify(o.zones) === JSON.stringify(x.zones) ? 'set' : o.zones && 'other'); say('Saved sessions', (x.library || []).length, (o.library || []).length);
   } else if (id[0] === 'a') {
-    say('Sport', SPORTS[x.sport], SPORTS[o.sport]); say('Date', date(x.date), o.date && date(o.date)); say('Distance', x.dist && fmtDist(x.sport, x.dist), o.dist && fmtDist(o.sport, o.dist)); say('Time', hms(x.dur), o.dur && hms(o.dur)); say('Type', x.type, o.type); say('Effort', x.rpe && `${x.rpe} of 10`, o.rpe && `${o.rpe} of 10`); say('Heart rate', x.hr, o.hr); say('Notes', (x.notes || '').slice(0, 80), (o.notes || '').slice(0, 80));
+    say('Sport', SPORTS[x.sport], SPORTS[o.sport]); say('Date', date(x.date), o.date && date(o.date)); say('Distance', x.dist && fmtDist(x.sport, x.dist), o.dist && fmtDist(o.sport, o.dist)); say('Time', hms(x.dur), o.dur && hms(o.dur)); say('Type', x.type, o.type); say('Effort', x.rpe && `${x.rpe} of 10`, o.rpe && `${o.rpe} of 10`); say('Heart rate', x.hr, o.hr); say('Route', x.route, o.route); say('Notes', (x.notes || '').slice(0, 80), (o.notes || '').slice(0, 80));
   } else {
     const checks = v => (v.checks || []).length;
     say('Entry', H.title(x), o.what && H.title(o)); say('Started', date(x.start), o.start && date(o.start)); say('Ended', x.end && date(x.end), o.end && date(o.end)); say('Check-ins', checks(x), checks(o)); say('Notes', (x.notes || '').slice(0, 80), (o.notes || '').slice(0, 80));
@@ -1445,7 +1536,7 @@ function toast(msg, undo, ms) {
   el.className = 'on'; clearTimeout(toastT); toastT = setTimeout(() => { el.className = ''; }, ms || (undo ? 9000 : 5000));
 }
 const ACTS = {
-  zones: zonesForm, tune: tuneForm, strength: strengthForm, weekin: weekForm, review: () => reviewForm(), goal: goalForm, target: targetForm, pickup: pickUp, style: styleForm, plandetail: planDetail, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, shortcut: shortcutForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
+  zones: zonesForm, tune: tuneForm, ride: rideForm, pacetest: () => logForm({ test: true }), strength: strengthForm, weekin: weekForm, review: () => reviewForm(), goal: goalForm, target: targetForm, pickup: pickUp, style: styleForm, plandetail: planDetail, log: () => logForm(), close: () => dlg.close(), import: importForm, strava: stravaForm, shortcut: shortcutForm, pick: () => $('#file').click(), export: backup, calendar, health: () => { if (dlg.open) dlg.close(); location.hash = '#health'; },
   injury: () => healthForm({ kind: 'injury' }), illness: () => healthForm({ kind: 'illness' }), condition: () => healthForm({ kind: 'condition' }),
   clearfind: () => { filter = search = ''; shown = 60; render(); },
   more: () => { shown += 100; $('#log-list').innerHTML = logList(); },
@@ -1607,7 +1698,7 @@ function start(saved) {
   Account.init({ show, field, icon, esc, toast, render, name: Checks.nameOf, brief, showing: () => dlg.open && !!openForm && openForm.name === 'account', save: (name, data, mime) => saveFile(name, data, mime) });
   render(); receive();
   if (saved && saved.form) {                                               // the page was updated while a form was open: put it back
-    const f = { log: logForm, goal: goalForm, target: targetForm, profile: profileForm, health: healthForm, check: checkForm, strava: stravaForm, review: reviewForm, week: weekForm, tune: tuneForm, strength: strengthForm, zones: zonesForm, steps: stepsForm }[saved.form.name];
+    const f = { log: logForm, goal: goalForm, target: targetForm, profile: profileForm, health: healthForm, check: checkForm, strava: stravaForm, review: reviewForm, week: weekForm, tune: tuneForm, ride: rideForm, strength: strengthForm, zones: zonesForm, steps: stepsForm }[saved.form.name];
     const put = ticks => (saved.vals || []).forEach(([id, v]) => { const el = document.getElementById(id); if (el && (typeof v === 'boolean' || !ticks)) el[typeof v === 'boolean' ? 'checked' : 'value'] = v; });
     const refresh = name => dlg.oninput && dlg.oninput({ target: { name } });
     if (f) { f(saved.form.arg); put(true); refresh('sport'); put(false); refresh(); }   // sport and goal first: they decide units and options
