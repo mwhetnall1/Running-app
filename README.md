@@ -30,6 +30,8 @@ Published as a Claude artifact, it also syncs to a private database for each sig
 
 **Home > Manage plan > Add a cycling goal**, or the link in **Set a goal**. Choose a weekly riding time and, if you like, a longest ride with a date. Every ride logged or imported counts. Home shows this week and Progress shows recent weeks. It never changes a running or rowing plan, and gives no cycling plan, predicted times or power zones.
 
+**Cycling pace**, under Progress, compares the same route ridden hard again and again. Log a time trial of 10 to 40 km with a route name, and tick that it was in light wind, on the same bike and not behind others. The first try is practice, the second is the baseline, and later ones are compared with it. A change needs two tests in a row to be firm. Anything not ticked is listed but not compared.
+
 ## Matching activities to the plan
 
 An activity completes a planned session on the same day in the same sport, or in the sport offered instead while you are injured. If it clearly differs, such as a short easy run on an interval day, the app asks when you log it. Imports that differ stay unlinked: open the activity, or the session, to link it. **Unlink** undoes a match. Changing an activity's day or sport drops its link.
@@ -105,7 +107,9 @@ node --test test/*.test.js
 | Rowing predictions | Paul's law: 5 s/500 m slower per doubling of distance |
 | Rowing zones | UT2, UT1, AT, TR and AN as shares of 2k power. **Coaching convention**; club definitions vary |
 | Rowing on the water | Time, stroke rate and effort, with no splits or predicted times. Distance pieces become the time they take at 2:00 per 500 m. Results out there never change erg splits. **Judgement** |
-| Cycling goal in time, not distance or speed | Wind, hills and drafting change speed for the same effort. **Judgement** |
+| Weekly cycling goal in time, not distance or speed | Wind, hills and drafting change speed for the same effort. **Judgement** |
+| Cycling pace on a repeated route | Eight moderately trained men repeating a flat 36 km outdoors, in very light wind (0.8 m/s), varied by 1.4% in time, and by 1.1% on a 1.4 km climb ([Tan et al. 2005](https://pmc.ncbi.nlm.nih.gov/articles/PMC3887331/)). Same route, bike, clothing and time of day follow that study |
+| What counts as a real change in cycling pace | Recreational cyclists in a laboratory needed about 4% less time over 10 or 20 km after one practice, and 5 to 7.5% without it ([Borg et al. 2018](https://doi.org/10.1016/j.jsams.2018.01.004)). Only five or six cyclists did each distance. So the first test is practice; the 5% margin allows for weather, and one test past it is only "possibly" until a second agrees. Both are a **judgement**. In simulated riders with no real change, that gave a wrong firm verdict within six tests to under 1% at 1.4% variation, about 6% at 2.2% and 16% at 3% |
 | Weekly amount shown beside the cycling goal | World Health Organization: 150-300 min moderate or 75-150 min vigorous activity a week for adults, all sports together; an average of 60 min a day for ages 5 to 17 ([Bull et al. 2020](https://doi.org/10.1136/bjsports-2020-102955)). Shown for reference; the target is the person's own |
 | Health benefit of cycling | About 100 min a week went with 10% lower risk of death in seven cohort studies, with most of the gain at the lowest amounts ([Kelly et al. 2014](https://doi.org/10.1186/s12966-014-0132-x)). Observational, so not proof of cause. Not shown in the app |
 | Setting and tracking a goal | Goal setting raised physical activity in pooled controlled trials ([McEwan et al. 2015](https://doi.org/10.1080/17437199.2015.1104258)). Monitoring progress helped people reach goals of many kinds: a small to medium effect, smaller after allowing for publication bias ([Harkin et al. 2016](https://doi.org/10.1037/bul0000025)). Neither studied cyclists as such |

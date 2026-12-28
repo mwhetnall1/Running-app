@@ -962,7 +962,32 @@ const reached = (min, target) => Math.round(min) >= target;                // a 
 /* Far above what the person rides now: half as much again and at least an hour more. The cut-off is a judgement, for a reminder only. */
 const rideJump = (target, usual) => target > usual * 1.5 && target - usual >= 60;
 
-const api = { rideProgress, rideJump, firstDay, strokeRate, onWater, kindOf, sizeSteps, swaps, TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
+/* ---------- cycling pace: the same hard ride, repeated ----------
+   Average speed on ordinary rides says little, so only tests are compared: a named route of 10 to 41 km (10- and 25-mile time trials fit),
+   ridden hard, and marked `fair`: light wind, same bike, no drafting. The first is practice and the second is the baseline.
+   MARGIN: in recreational cyclists, times had to change by about 4% after one practice to be more than normal variation (Borg 2018, in a
+   laboratory); repeats outdoors in light wind varied by 1.4%, which works out much the same (Tan 2005). 5% allows for weather: a judgement.
+   One test past the margin is only `maybe`; two in a row settle it. In simulated riders with no real change and 2.2% variation, that cut wrong
+   verdicts at some point in six tests from about 3 in 10 to 1 in 16. */
+const PACE = { min: 9950, max: 41000, margin: 0.05, same: 0.03 };
+const routeKey = r => String(r || '').trim().replace(/\s+/g, ' ').toLowerCase();
+const paceTest = a => a.sport === 'bike' && ['test', 'race'].includes(a.type) && !!routeKey(a.route) && a.dist >= PACE.min && a.dist <= PACE.max && a.dur > 0;
+/* Routes, latest ridden first. Times are compared, as in the studies; speeds use one distance per route, so GPS drift does not count as a gain. */
+function ridePace(acts, today) {
+  const by = new Map();
+  acts.filter(a => paceTest(a) && a.date <= today).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.at || 0) - (b.at || 0)).forEach(a => { const k = routeKey(a.route); if (!by.has(k)) by.set(k, []); by.get(k).push(a); });
+  return [...by.values()].map(l => {
+    const near = (a, d) => Math.abs(a.dist / d - 1) <= PACE.same + 1e-9, fair = l.filter(a => a.fair), votes = d => fair.filter(a => near(a, d)).length;
+    const dist = (fair.length ? fair.reduce((b, a) => votes(a.dist) > votes(b.dist) ? a : b) : l[0]).dist, ok = a => !!a.fair && near(a, dist),   // the distance most tests agree on, so one typing slip cannot rule out the rest
+      good = l.filter(ok), base = good[1] || null, last = good[good.length - 1] || null;
+    const side = a => { const c = (base.dur - a.dur) / base.dur; return c >= PACE.margin - 1e-9 ? 'faster' : c <= 1e-9 - PACE.margin ? 'slower' : 'same'; };
+    const way = base && good.length > 2 ? side(last) : null, sure = way === 'same' || good.length > 3 && side(good[good.length - 2]) === way;
+    return { name: l[l.length - 1].route.trim(), dist, tries: l.map(a => ({ a, kmh: dist / a.dur * 3.6, as: !a.fair ? 'conditions' : !ok(a) ? 'distance' : a === good[0] ? 'practice' : a === base ? 'baseline' : 'counted' })),
+      need: Math.max(0, 3 - good.length), base, last, verdict: way, sure: !!way && sure };
+  }).sort((a, b) => a.tries[a.tries.length - 1].a.date < b.tries[b.tries.length - 1].a.date ? 1 : -1);
+}
+
+const api = { PACE, routeKey, ridePace, rideProgress, rideJump, firstDay, strokeRate, onWater, kindOf, sizeSteps, swaps, TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

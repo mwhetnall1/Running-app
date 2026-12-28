@@ -55,6 +55,7 @@ const activity = a => first(
   [() => flag(a.review), 'its review mark is wrong'],
   [() => flag(a.water) && maybe(a.spm, 10, 60) && maybe(a.drag, 50, 250), 'its rowing details are wrong'],
   [() => none(a.reps) || obj(a.reps) && (within(a.reps.d, 50, FAR) || within(a.reps.t, 5, LONGEST)) && Array.isArray(a.reps.vals) && a.reps.vals.length > 0 && a.reps.vals.length <= 60 && a.reps.vals.every(v => within(v, 0, LONGEST)) && a.reps.vals.some(v => v > 0) && (none(a.reps.target) || Array.isArray(a.reps.target) && a.reps.target.length === 2 && a.reps.target.every(num)), 'its repeats are wrong'],
+  [() => (none(a.route) || typeof a.route === 'string' && a.route.length <= 60) && flag(a.fair), 'its cycling route is wrong'],
   [() => text(a.notes) && text(a.planId), 'its notes or plan link are not text'],
   [() => (none(a.at) || num(a.at)) && (none(a.start) || num(a.start)), 'its start time is wrong'],
   [() => none(a.src) || obj(a.src) && day(a.src.date) && SPORTS.includes(a.src.sport) && within(a.src.dur, 0, LONGEST) && maybe(a.src.dist, 0, FAR) && (none(a.src.start) || num(a.src.start)), 'its original import details are wrong']);

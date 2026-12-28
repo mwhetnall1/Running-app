@@ -39,3 +39,26 @@ test('rides and a cycling goal leave running and rowing estimates alone', () => 
   const run = [ride('2026-06-10', 25, { sport: 'run', type: 'race', dist: 5000, rpe: 10 })], look = (acts, profile) => { const l = E.outlook({ acts, profile, today: T, entered: 0 }); return JSON.stringify([l.fit, l.week, l.paces, l.splits]); };
   assert.equal(look([...run, ride('2026-06-20', 60, { type: 'race', dist: 40000, rpe: 10 })], { ride: goal() }), look(run, {}));
 });
+
+/* ---------- pace on a repeated route ---------- */
+const pace = (date, min, o) => ride(date, min, { type: 'test', dist: 20000, route: 'River loop', fair: true, ...o });
+test('pace: first try is practice, second the baseline, and under 5% is no clear change', () => {
+  const at = (...m) => E.ridePace(m.map((x, i) => pace(E.addDays('2026-05-01', i * 7), x)), T)[0];
+  assert.deepEqual([at(44).need, at(44).verdict], [2, null]); assert.deepEqual([at(44, 40).need, at(44, 40).verdict, at(44, 40).base.dur], [1, null, 2400]);
+  assert.equal(at(44, 40, 38.1).verdict, 'same'); assert.equal(at(44, 40, 38).verdict, 'faster'); assert.equal(at(44, 40, 41.9).verdict, 'same'); assert.equal(at(44, 40, 42).verdict, 'slower');
+  const sure = (...m) => at(...m).sure; assert.ok(!sure(44, 40, 38)); assert.ok(sure(44, 40, 38, 37)); assert.ok(!sure(44, 40, 38, 42)); assert.ok(!sure(44, 40, 39, 38)); assert.ok(sure(44, 40, 42, 43)); assert.ok(sure(44, 40, 39));   // two in a row settle it
+  assert.deepEqual(at(44, 40, 38).tries.map(x => x.as), ['practice', 'baseline', 'counted']); assert.equal(at(44, 40, 38).tries[1].kmh.toFixed(1), '30.0');
+});
+test('pace: poor conditions and another distance are shown but never compared', () => {
+  const r = E.ridePace([pace('2026-05-01', 44), pace('2026-05-08', 40), pace('2026-05-15', 30, { fair: undefined }), pace('2026-05-22', 30, { dist: 15000 }), pace('2026-05-29', 40, { dist: 20300 })], T)[0];
+  assert.deepEqual(r.tries.map(x => x.as), ['practice', 'baseline', 'conditions', 'distance', 'counted']); assert.equal(r.verdict, 'same'); assert.equal(r.tries[4].kmh, r.tries[1].kmh);   // GPS drift is not a gain
+});
+test('pace: a distance exactly 3% off still counts, and one typing slip does not rule out the rest', () => {
+  const r = E.ridePace([pace('2026-05-01', 44), pace('2026-05-08', 40, { dist: 19400 }), pace('2026-05-15', 38)], T)[0]; assert.equal(r.verdict, 'faster');
+  const slip = E.ridePace([pace('2026-05-01', 44, { dist: 12000 }), pace('2026-05-08', 41), pace('2026-05-15', 40), pace('2026-05-22', 40)], T)[0]; assert.deepEqual(slip.tries.map(x => x.as), ['distance', 'practice', 'baseline', 'counted']);
+});
+test('pace: routes match by name whatever the case or spacing, and ordinary rides stay out', () => {
+  const l = E.ridePace([pace('2026-05-01', 40), pace('2026-05-08', 40, { route: ' river  LOOP ' }), pace('2026-06-01', 60, { route: 'Hill' }), pace('2026-06-02', 40, { type: 'easy' }), pace('2026-06-03', 20, { dist: 9000 }), pace('2026-06-04', 40, { route: '' }), pace('2026-06-30', 40), pace('2026-06-05', 40, { sport: 'run' })], T);
+  assert.deepEqual(l.map(r => [r.name, r.tries.length]), [['Hill', 1], ['river  LOOP', 2]]);
+  assert.equal(C.activity(pace('2026-05-01', 40)), ''); assert.notEqual(C.activity(pace('2026-05-01', 40, { route: 5 })), ''); assert.notEqual(C.activity(pace('2026-05-01', 40, { route: 'x'.repeat(61) })), ''); assert.notEqual(C.activity(pace('2026-05-01', 40, { fair: 'yes' })), '');
+});
