@@ -115,6 +115,7 @@ function plan(p) {
     [() => none(p.cross) || p.cross === '' || SPORTS.includes(p.cross), 'its cross-training sport is wrong'],
     [() => none(p.vol) || num(p.vol) && p.vol >= 0, 'its weekly amount is wrong'],
     [() => none(p.created) || day(p.created), 'the date it was made is wrong'],
+    [() => none(p.start) || day(p.start) && p.start < p.date, 'its start date is wrong'],
     [() => text(p.style), 'its style is wrong'],
     [() => flag(p.water), 'its rowing setting is wrong'],
     [() => maybe(p.peakVol, 1, 3000) && maybe(p.maxLong, 1, 600) && (none(p.doubles) || Array.isArray(p.doubles) && p.doubles.every(d => whole(d, 0, 6))), 'one of its advanced settings is wrong'],

@@ -46,7 +46,7 @@ function checklist() {
   return `<section class="card setup" aria-labelledby="setup-t"><div class="head"><h2 id="setup-t">Get set up</h2><span class="soft">${Object.values(on).filter(Boolean).length} of 3</span><button class="link" data-tour="hide" aria-label="Dismiss Get set up">Dismiss</button></div><ul>
     ${row(on.goal, 'Set a goal', 'data-act="goal"', '')}
     ${row(on.recent, 'Add your recent training', 'data-act="import"', '<button class="link" data-act="log">Log by hand</button>')}
-    ${row(on.session, `Log your first planned session${due || !next || on.session ? '' : `<small>Next is ${app.esc(next.title)}, ${app.day(next.date)}</small>`}`, f.plan ? due ? `data-logsession="${app.esc(due.id)}"` : 'data-act="log"' : '', f.plan ? '' : '<small>Set a goal first</small>')}</ul></section>`;
+    ${row(on.session, `Log your first planned session${due || !next || on.session ? '' : `<small>Next is ${app.esc(next.title)}, ${app.onDay(next.date)}</small>`}`, f.plan ? due ? `data-logsession="${app.esc(due.id)}"` : 'data-act="log"' : '', f.plan ? '' : '<small>Set a goal first</small>')}</ul></section>`;
 }
 function hide() {
   keep({ checklist: 'dismissed' }); focusOn('#view h1');

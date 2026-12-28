@@ -22,6 +22,10 @@ Published as a Claude artifact, it also syncs to a private database for each sig
 | Progress | Fitness trend, training time, effort and race predictions |
 | Health | What you can do today, injuries, illness, conditions and history |
 
+## Start later
+
+**Set a goal** asks in how many days you want to start. 0 starts today. With a later start, Home counts down and nothing is planned, or counted as missed, until then. Change it under **Home > Manage plan > Change goal or rebuild**.
+
 ## Matching activities to the plan
 
 An activity completes a planned session on the same day in the same sport, or in the sport offered instead while you are injured. If it clearly differs, such as a short easy run on an interval day, the app asks when you log it. Imports that differ stay unlinked: open the activity, or the session, to link it. **Unlink** undoes a match. Changing an activity's day or sport drops its link.
