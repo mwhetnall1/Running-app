@@ -536,7 +536,7 @@ function viewProgress() {
   <div class="duo">${races.length === 1 ? '<div class="stack">' : ''}<section class="card"><h2>Training time</h2><b class="big">${fig(mins(recent.reduce((n, a) => n + a.dur, 0) / 4))}</b><p class="soft sub">A week, over the last four</p><svg class="chart" id="c-vol" role="img" aria-label="Training hours per week by sport"></svg><div class="keys" id="k-vol"></div><div id="t-vol"></div></section>
   <section class="card"><h2>How hard you train</h2>${total ? `<b class="big">${pct[0]}%<small>easy</small></b><p class="soft sub">${bal.ok ? 'Good balance over four weeks' : pct[0] < 75 ? 'Aim for about 80% over four weeks' : 'Easy enough, but check the rest'}</p><div class="split" role="img" aria-label="${pct[0]}% easy, ${pct[1]}% moderate, ${pct[2]}% hard">${pct.map((p, i) => p ? `<i style="flex:${p};background:var(--${kc[i]})"></i>` : '').join('')}</div><div class="keys">${kn.map((n, i) => `<span><i style="background:var(--${kc[i]})"></i>${n} ${pct[i]}%</span>`).join('')}</div>
     <details class="more"><summary>See more</summary><p>${bal.text}</p><p style="margin-top:8px">Threshold and steady work counts as moderate, intervals and races as hard. Warm-ups and rests count as easy. Estimated from the session and how hard it felt.</p></details>` : '<p class="soft">Nothing logged in the last four weeks.</p>'}</section>
-  ${rideTrend()}${races.length === 1 ? '</div>' : ''}${races.join('')}</div></div>`;
+  ${races.length === 1 ? `</div><div class="stack">${races[0]}${rideTrend()}</div>` : rideTrend() + races.join('')}</div></div>`;
 }
 
 /* ---------- charts ---------- */
