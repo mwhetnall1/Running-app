@@ -943,7 +943,26 @@ function advice(o) {
   return notes;
 }
 
-const api = { firstDay, strokeRate, onWater, kindOf, sizeSteps, swaps, TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
+/* ---------- cycling goal: progress only, no plan and no predictions ----------
+   Speed on a bike follows wind, hills and drafting, so targets are riding time. goal, all in minutes:
+   {week, since: when that weekly target was set, long and by: an optional longest ride and its date, longSince: when that was set}.
+   Every ride in the log counts, planned or not. Weeks are judged only once they are over, and only full weeks since the target was set. */
+function rideProgress(acts, goal, today, n) {
+  const rides = acts.filter(a => a.sport === 'bike' && a.date <= today), m0 = monday(today);
+  const total = (from, to) => rides.reduce((s, a) => a.date >= from && a.date <= to ? s + a.dur / 60 : s, 0);
+  const weeks = Array.from({ length: n || 12 }, (_, i, k = addDays(m0, (i - (n || 12) + 1) * 7)) => ({ start: k, min: total(k, addDays(k, 6)) }));
+  const first = goal.since === monday(goal.since) ? goal.since : addDays(monday(goal.since), 7); let judged = 0, met = 0;
+  for (let k = first; k < m0; k = addDays(k, 7)) { judged++; if (reached(total(k, addDays(k, 6)), goal.week)) met++; }
+  const best = rides.filter(a => a.date >= (goal.longSince || goal.since) && (!goal.by || a.date <= goal.by)).reduce((b, a) => !b || a.dur > b.dur ? a : b, null);
+  const now = total(m0, today);
+  return { now, left: reached(now, goal.week) ? 0 : goal.week - now, weeks, judged, met, usual: weeklyVolume(acts, 'bike', today, 4),
+    long: goal.long ? { best: best ? best.dur / 60 : 0, date: best && best.date, done: !!best && reached(best.dur / 60, goal.long), late: !!goal.by && goal.by < today } : null };
+}
+const reached = (min, target) => Math.round(min) >= target;                // a ride shown as 60 min has done 60 min
+/* Far above what the person rides now: half as much again and at least an hour more. The cut-off is a judgement, for a reminder only. */
+const rideJump = (target, usual) => target > usual * 1.5 && target - usual >= 60;
+
+const api = { rideProgress, rideJump, firstDay, strokeRate, onWater, kindOf, sizeSteps, swaps, TUNES, tuneInfo, tuneProblem, addTune, removeTune, strengthOk, placeStrength, movesFor, repStats, weekLimit, weekAdvice, adjustWeek, intensity, balance, guessType, addDays, diffDays, dow, monday, clamp, vdot, timeForVdot, predictRun, runPaces, splitToWatts, wattsToSplit, row2kSplit, predictRow, paulSplit, rowSplits, ROW_RATE, maxHr, hrRange, load, loadSeries, isMax, estimateFitness, weeklyVolume, weeklyRun, longestRecent, outlook, GOALS, setupNotes, goalCheck, gainNote, pickHardDays, styleOf, buildPlan, matchPlan, advice, distinctIds, offers, differs, doneAs, usualEasy, sizingFit, nextLongest, longCheck, stuckLong };
 root.Engine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

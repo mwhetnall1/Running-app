@@ -2,7 +2,7 @@
 
 A training log and plan builder for running, rowing and other cardio. It is a plain website: no build step, no accounts, no dependencies, and nothing to pay for.
 
-**Goals:** 5K, 10K, half marathon, marathon, 2k, 5k, 6k and 10k row, on the erg or on the water. Cycling, swimming and other activities can be logged and count towards fitness.
+**Goals:** 5K, 10K, half marathon, marathon, 2k, 5k, 6k and 10k row, on the erg or on the water. For cycling, a weekly riding time and an optional longest ride, tracked beside any plan. Swimming and other activities can be logged and count towards fitness.
 
 ## Run it
 
@@ -25,6 +25,10 @@ Published as a Claude artifact, it also syncs to a private database for each sig
 ## Start later
 
 **Set a goal** asks in how many days you want to start. 0 starts today. With a later start, Home counts down and nothing is planned, or counted as missed, until then. Change it under **Home > Manage plan > Change goal or rebuild**.
+
+## Cycling goal
+
+**Home > Manage plan > Add a cycling goal**, or the link in **Set a goal**. Choose a weekly riding time and, if you like, a longest ride with a date. Every ride logged or imported counts. Home shows this week and Progress shows recent weeks. It never changes a running or rowing plan, and gives no cycling plan, predicted times or power zones.
 
 ## Matching activities to the plan
 
@@ -101,6 +105,12 @@ node --test test/*.test.js
 | Rowing predictions | Paul's law: 5 s/500 m slower per doubling of distance |
 | Rowing zones | UT2, UT1, AT, TR and AN as shares of 2k power. **Coaching convention**; club definitions vary |
 | Rowing on the water | Time, stroke rate and effort, with no splits or predicted times. Distance pieces become the time they take at 2:00 per 500 m. Results out there never change erg splits. **Judgement** |
+| Cycling goal in time, not distance or speed | Wind, hills and drafting change speed for the same effort. **Judgement** |
+| Weekly amount shown beside the cycling goal | World Health Organization: 150-300 min moderate or 75-150 min vigorous activity a week for adults, all sports together; an average of 60 min a day for ages 5 to 17 ([Bull et al. 2020](https://doi.org/10.1136/bjsports-2020-102955)). Shown for reference; the target is the person's own |
+| Health benefit of cycling | About 100 min a week went with 10% lower risk of death in seven cohort studies, with most of the gain at the lowest amounts ([Kelly et al. 2014](https://doi.org/10.1186/s12966-014-0132-x)). Observational, so not proof of cause. Not shown in the app |
+| Setting and tracking a goal | Goal setting raised physical activity in pooled controlled trials ([McEwan et al. 2015](https://doi.org/10.1080/17437199.2015.1104258)). Monitoring progress helped people reach goals of many kinds: a small to medium effect, smaller after allowing for publication bias ([Harkin et al. 2016](https://doi.org/10.1037/bul0000025)). Neither studied cyclists as such |
+| Reminder when a cycling target is a big jump | The WHO advises starting small and building up. We found no study that sets a safe rate of increase for cyclists, and the 10% running rule is not applied. The cut-off, half as much again and at least an hour more, is a **judgement** |
+| Why no cycling plan or power zones | They need a power meter. The 20-minute threshold test is repeatable, but should not be swapped for laboratory markers, and evidence is limited, mostly on trained men ([Mackey & Horner 2021](https://doi.org/10.1080/02640414.2021.1955515)) |
 | Longer rowing goals | 6k and 10k peak with 2 km and 3 km pieces at race split. Race stroke rates are **coaching convention** |
 | Already training a lot | Volume above the usual ceiling is kept, not cut, with longer easy days. A peak you set is approached by the same weekly growth. The long run can reach a quarter of the week. **Judgement** |
 | Marathon long runs | Once the longest is reached, the next are 75% and 88% of it, and the last full week is long. **Coaching convention** |

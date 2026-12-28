@@ -82,6 +82,7 @@ const profile = p => first(
   [() => maybe(p.restHr, 20, 119), 'its resting heart rate is not a sensible number'],
   [() => none(p.bench) || obj(p.bench) && result(p.bench.run) && result(p.bench.row), 'one of its recent results is wrong'],
   [() => none(p.zones) || obj(p.zones) && span(p.zones.run, 60, 1500) && span(p.zones.row, 50, 400) && span(p.zones.hr, 40, 230), 'one of its own zones is wrong'],
+  [() => none(p.ride) || obj(p.ride) && within(p.ride.week, 10, 2400) && day(p.ride.since) && maybe(p.ride.long, 10, 1440) && (none(p.ride.by) || day(p.ride.by)) && (none(p.ride.longSince) || day(p.ride.longSince)), 'its cycling goal is wrong'],
   [() => none(p.library) || Array.isArray(p.library) && p.library.length <= 60 && p.library.every(x => obj(x) && typeof x.id === 'string' && typeof x.title === 'string' && !!x.title && (x.sport === 'run' || x.sport === 'row') && Array.isArray(x.steps) && x.steps.length > 0 && x.steps.every(step)), 'one of its saved sessions is wrong']);
 
 const step = x => obj(x) && ZONES.includes(x.z) && typeof x.label === 'string' && (num(x.d) && x.d > 0 || num(x.t) && x.t > 0) && maybe(x.d, 0, FAR) && maybe(x.t, 0, LONGEST) && (none(x.n) || whole(x.n, 1, 100)) && maybe(x.r, 0, 7200);
